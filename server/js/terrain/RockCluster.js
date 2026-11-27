@@ -4,8 +4,9 @@
 import * as THREE from "three";
 import { CellRandom } from "../core/CellRandom.js";
 
-const ROCK_COUNT = { Boulders: 3, Ventifacts: 7 };
-const EDGE_ROCK_COUNT = { Boulders: 2, Ventifacts: 0 };
+const ROCK_COUNT = { Boulders: 1, Ventifacts: 1 };
+const EDGE_ROCK_COUNT = { Boulders: 0, Ventifacts: 0 };
+const BOULDER_HEIGHT_MULTIPLIER = 1.5;
 
 /**
  * Creates rock clusters from loaded GLB source models.
@@ -41,22 +42,29 @@ export class RockCluster {
    * @returns {THREE.Object3D} Bounded randomized model instance.
    */
   createInstance(type, random, edgePosition) {
-    const instance = this.assets.models[type].clone(true);
-    const maximumHeight = type === "Ventifacts" ? 0.22 : 0.9;
-    const maximumFootprint = type === "Ventifacts" ? 0.72 : 0.78;
-    instance.rotation.set((random.next() - 0.5) * 0.16, random.next() * Math.PI * 2, (random.next() - 0.5) * 0.16);
-    const rotatedSize = new THREE.Box3().setFromObject(instance).getSize(new THREE.Vector3());
-    const limit = Math.min(
-      maximumFootprint / Math.max(Math.hypot(rotatedSize.x, rotatedSize.z), 0.001),
-      maximumHeight / Math.max(rotatedSize.y, 0.001),
-    ) * (0.78 + random.next() * 0.18);
-    const width = type === "Ventifacts" ? 1.05 + random.next() * 0.3 : 0.7 + random.next() * 0.28;
-    const height = type === "Ventifacts" ? 0.35 + random.next() * 0.25 : 0.8 + random.next() * 0.25;
-    const depth = type === "Ventifacts" ? 1 + random.next() * 0.3 : 0.62 + random.next() * 0.34;
-    instance.scale.set(limit * width, limit * height, limit * depth);
-    const bounds = new THREE.Box3().setFromObject(instance);
-    const size = bounds.getSize(new THREE.Vector3());
-    instance.scale.multiplyScalar(Math.min(1, maximumFootprint / Math.max(Math.hypot(size.x, size.z), 0.001), maximumHeight / Math.max(size.y, 0.001)));
+    const model = this.assets.models[type].clone(true);
+    let instance = model;
+    if (type === "Boulders") {
+      model.rotation.set((random.next() - 0.5) * 0.16, random.next() * Math.PI * 2, (random.next() - 0.5) * 0.16);
+      const rotatedSize = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+      instance = new THREE.Group();
+      instance.add(model);
+      const height = (0.8 + random.next() * 0.4) * BOULDER_HEIGHT_MULTIPLIER;
+      instance.scale.set(
+        1 / Math.max(rotatedSize.x, 0.001),
+        height / Math.max(rotatedSize.y, 0.001),
+        1 / Math.max(rotatedSize.z, 0.001),
+      );
+    } else {
+      const footprint = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+      instance = new THREE.Group();
+      instance.add(model);
+      instance.scale.set(
+        1 / Math.max(footprint.x, 0.001),
+        1,
+        1 / Math.max(footprint.z, 0.001),
+      );
+    }
     instance.position.y -= new THREE.Box3().setFromObject(instance).min.y;
     const edge = random.next() < 0.5;
     const direction = random.next() < 0.5 ? -1 : 1;
@@ -64,9 +72,8 @@ export class RockCluster {
       instance.position.x = edge ? direction * (0.42 + random.next() * 0.08) : (random.next() - 0.5) * 0.3;
       instance.position.z = edge ? (random.next() - 0.5) * 0.3 : direction * (0.42 + random.next() * 0.08);
     } else {
-      const offset = type === "Ventifacts" ? 0.2 : 0.24;
-      instance.position.x = (random.next() - 0.5) * offset;
-      instance.position.z = (random.next() - 0.5) * offset;
+      instance.position.x = 0;
+      instance.position.z = 0;
     }
     return instance;
   }

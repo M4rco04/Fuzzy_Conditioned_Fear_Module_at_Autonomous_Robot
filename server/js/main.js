@@ -4,6 +4,11 @@
 import { TerrainScene } from "./scene/TerrainScene.js";
 import { SimulationClient } from "./simulation/SimulationClient.js";
 
+const mapOnly = new URLSearchParams(window.location.search).get("map_only") === "1";
+if (mapOnly) {
+  document.body.classList.add("map-only");
+}
+
 /**
  * Loads terrain JSON from the Python server.
  *
@@ -32,9 +37,13 @@ class TerrainApplication {
       const scene = new TerrainScene(this.container, terrain);
       await scene.start();
       this.scene = scene;
-      this.simulation = new SimulationClient(scene);
-      await this.simulation.start();
-      this.status.textContent = `${terrain.width} × ${terrain.height} grid · ${terrain.cells.length} cells · live rover mission`;
+      if (mapOnly) {
+        this.status.textContent = `${terrain.width} × ${terrain.height} grid · ${terrain.cells.length} cells`;
+      } else {
+        this.simulation = new SimulationClient(scene);
+        await this.simulation.start();
+        this.status.textContent = `${terrain.width} × ${terrain.height} grid · ${terrain.cells.length} cells · live rover mission`;
+      }
       console.log("Generated terrain:", terrain);
     } catch (error) {
       this.status.textContent = "Unable to load terrain";

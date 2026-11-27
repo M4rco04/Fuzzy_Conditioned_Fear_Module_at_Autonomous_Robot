@@ -1,4 +1,6 @@
 import sys
+import threading
+import webbrowser
 
 import matplotlib.colors as mcolors
 import matplotlib.patches as mpatches
@@ -16,27 +18,54 @@ from src.model.model import MarsSimulation
 
 
 def visualize_map(argv=None):
+    print("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
     import argparse
 
     from config.config import MAP_SOURCES, SimulationConfig
 
     parser = argparse.ArgumentParser(description="Podgląd mapy terenu.")
-    parser.add_argument("--map", dest="map_source", default=SimulationConfig().map_source,
-                        choices=MAP_SOURCES, help="mars (krater Jezero) lub atacama (pustynia Atakama).")
-    parser.add_argument("--seed", type=int, default=0, help="Seed = wycinek prawdziwej mapy.")
+    parser.add_argument(
+        "--map",
+        dest="map_source",
+        default=SimulationConfig().map_source,
+        choices=MAP_SOURCES,
+        help="mars (krater Jezero) lub atacama (pustynia Atakama).",
+    )
+    parser.add_argument(
+        "--seed", type=int, default=0, help="Seed = wycinek prawdziwej mapy."
+    )
     parser.add_argument("--width", type=int, default=50)
     parser.add_argument("--height", type=int, default=50)
     args = parser.parse_args(argv)
     width, height = args.width, args.height
 
+    from server.server import WebServer
+
     print(f"Generowanie terenu ({args.map_source}, seed {args.seed}). Proszę czekać...")
-    model = MarsSimulation(width=width, height=height, num_rovers=0,
-                           map_source=args.map_source, seed=args.seed)
+    model = MarsSimulation(
+        width=width,
+        height=height,
+        num_rovers=0,
+        map_source=args.map_source,
+        seed=args.seed,
+    )
     print("Wycinek mapy:", model.map_info)
+    web_server = WebServer(
+        port=8000,
+        width=width,
+        height=height,
+        num_rovers=0,
+        seed=args.seed,
+        map_source=args.map_source,
+    )
+    threading.Thread(target=web_server.serve_forever, daemon=True).start()
+    viewer_url = f"http://127.0.0.1:{web_server.port}/?map_only=1"
+    print(f"3D terrain viewer: {viewer_url}")
+    webbrowser.open(viewer_url)
 
     # Przygotowanie danych na dwa wykresy
-    image_data = np.zeros((height, width, 3)) # Kolory kategorii
-    slope_data = np.zeros((height, width))    # Wartości stromości w stopniach
+    image_data = np.zeros((height, width, 3))  # Kolory kategorii
+    slope_data = np.zeros((height, width))  # Wartości stromości w stopniach
 
     legend_labels = {
         "#d2b48c": "Bezpieczny regolit",
@@ -45,7 +74,7 @@ def visualize_map(argv=None):
         "#8b4513": "Ostre skały",
         "#ff6666": "Strome zbocza",
         "#1a1a1a": "Głębokie cienie",
-        "#b38b6d": "Burza pyłowa"
+        "#b38b6d": "Burza pyłowa",
     }
 
     for x in range(width):
@@ -65,37 +94,38 @@ def visualize_map(argv=None):
     # ==========================================
     # PANEL 1: KATEGORIE TERENU (Lewa strona)
     # ==========================================
-    ax1.imshow(image_data, origin='lower')
+    ax1.imshow(image_data, origin="lower")
     ax1.set_title(f"Mapa zagrożeń: {args.map_source}, seed {args.seed}")
     ax1.set_xlabel("Oś X")
     ax1.set_ylabel("Oś Y")
 
     patches = [mpatches.Patch(color=c, label=l) for c, l in legend_labels.items()]
     # Przenosimy legendę pod wykres, żeby nie zasłaniała drugiej mapy
-    ax1.legend(handles=patches, bbox_to_anchor=(0.5, -0.1), loc='upper center', ncol=3)
+    ax1.legend(handles=patches, bbox_to_anchor=(0.5, -0.1), loc="upper center", ncol=3)
 
     # ==========================================
     # PANEL 2: HEATMAP STROMOŚCI (Prawa strona)
     # ==========================================
     # Używamy mapy kolorów 'magma' (czarny -> fioletowy -> pomarańczowy -> żółty)
-    im2 = ax2.imshow(slope_data, origin='lower', cmap='magma')
+    im2 = ax2.imshow(slope_data, origin="lower", cmap="magma")
     ax2.set_title("Analiza Stromości (Kąt nachylenia)")
     ax2.set_xlabel("Oś X")
 
     # Dodajemy pasek legendy dla wartości w stopniach
     cbar = fig.colorbar(im2, ax=ax2, fraction=0.046, pad=0.04)
-    cbar.set_label('Nachylenie w stopniach (°)', rotation=270, labelpad=15)
+    cbar.set_label("Nachylenie w stopniach (°)", rotation=270, labelpad=15)
 
     # Dodatkowe: rysujemy linie konturowe dla krytycznych nachyleń (np. 15, 30 i 45 stopni)
-    contours = ax2.contour(slope_data, levels=[15, 30, 45], colors='white', alpha=0.6)
-    ax2.clabel(contours, inline=True, fontsize=10, fmt='%d°')
+    contours = ax2.contour(slope_data, levels=[15, 30, 45], colors="white", alpha=0.6)
+    ax2.clabel(contours, inline=True, fontsize=10, fmt="%d°")
 
     # Kosmetyka okna
     plt.tight_layout()
-    plt.subplots_adjust(bottom=0.2) # Robimy miejsce na legendę z pierwszego panelu
+    plt.subplots_adjust(bottom=0.2)  # Robimy miejsce na legendę z pierwszego panelu
 
     print("Wyświetlanie mapy...")
     plt.show()
+
 
 if __name__ == "__main__":
     visualize_map()

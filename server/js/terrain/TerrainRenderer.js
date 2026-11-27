@@ -32,12 +32,42 @@ export class TerrainRenderer {
    * @returns {THREE.Group} Centered terrain group.
    */
   create(terrain) {
-    const elevations = terrain.cells.map((cell) => cell.elevation);
+    const groundCells = terrain.cells.filter((cell) => cell.type !== "Boulders");
+    const elevationCells = groundCells.length > 0 ? groundCells : terrain.cells;
+    const elevations = elevationCells.map((cell) => cell.elevation);
     const minimum = Math.min(...elevations);
     const range = Math.max(Math.max(...elevations) - minimum, 0.001);
+    const groundElevations = new Map(
+      elevationCells.map((cell) => [`${cell.x},${cell.y}`, cell.elevation]),
+    );
+    const groundQueue = [...elevationCells];
+    for (let index = 0; index < groundQueue.length; index += 1) {
+      const cell = groundQueue[index];
+      const elevation = groundElevations.get(`${cell.x},${cell.y}`);
+      for (const [x, y] of [
+        [cell.x - 1, cell.y],
+        [cell.x + 1, cell.y],
+        [cell.x, cell.y - 1],
+        [cell.x, cell.y + 1],
+      ]) {
+        const key = `${x},${y}`;
+        if (
+          x >= 0 &&
+          x < terrain.width &&
+          y >= 0 &&
+          y < terrain.height &&
+          !groundElevations.has(key)
+        ) {
+          groundElevations.set(key, elevation);
+          groundQueue.push({ x, y });
+        }
+      }
+    }
     const group = new THREE.Group();
     for (const cell of terrain.cells) {
-      const height = 0.15 + ((cell.elevation - minimum) / range) * 2.5;
+      const elevation =
+        groundElevations.get(`${cell.x},${cell.y}`) ?? cell.elevation;
+      const height = 0.15 + ((elevation - minimum) / range) * 2.5;
       this.cellHeights.set(`${cell.x},${cell.y}`, height);
       const cube = this.grid.createCube(cell, height);
       group.add(cube);
