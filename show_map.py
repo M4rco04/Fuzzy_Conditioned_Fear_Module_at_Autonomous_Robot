@@ -18,7 +18,6 @@ from src.model.model import MarsSimulation
 
 
 def visualize_map(argv=None):
-    print("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
     import argparse
 
     from config.config import MAP_SOURCES, SimulationConfig
@@ -29,10 +28,13 @@ def visualize_map(argv=None):
         dest="map_source",
         default=SimulationConfig().map_source,
         choices=MAP_SOURCES,
-        help="mars (krater Jezero) lub atacama (pustynia Atakama).",
+        help="mars (krater Jezero), atacama (pustynia Atakama) lub procedural.",
     )
     parser.add_argument(
-        "--seed", type=int, default=0, help="Seed = wycinek prawdziwej mapy."
+        "--seed",
+        type=int,
+        default=0,
+        help="Seed wyznacza wycinek mapy albo generuje teren proceduralny.",
     )
     parser.add_argument("--width", type=int, default=50)
     parser.add_argument("--height", type=int, default=50)

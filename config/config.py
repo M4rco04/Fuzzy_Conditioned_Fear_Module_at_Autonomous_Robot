@@ -19,9 +19,9 @@ NAVIGATION_MODES = ("scaffold", "online", "emotional", "fuzzy", "swarm_emotional
 MISSION_MODES = ("exploration", "goal_navigation")
 # Terrain source: windows of the real maps in ``real_maps/`` (Jezero crater on
 # Mars, the Atacama Desert on Earth).
-MAP_SOURCES = ("mars", "atacama")
+MAP_SOURCES = ("mars", "atacama", "procedural")
 # Size of one hex cell [m] when ``cell_m`` is not set (see real_maps.py).
-DEFAULT_CELL_M = {"mars": 50.0, "atacama": 20.0}
+DEFAULT_CELL_M = {"mars": 50.0, "atacama": 20.0, "procedural": 50.0}
 
 DEFAULT_TERRAIN_COSTS: dict[str, float] = {
     "SafeRegolith": 1.0,
@@ -208,6 +208,13 @@ class SimulationConfig:
     real_map_overlays: bool = True
     real_map_relief: bool = True
     cell_m: float | None = None
+    procedural_safe_coverage: float = 0.44
+    procedural_hazard_density: float = 0.53
+    procedural_dune_density: float = 0.10
+    procedural_boulder_density: float = 0.16
+    procedural_sharp_rock_density: float = 0.18
+    procedural_topographic_variation: float = 1.0
+    procedural_slope_intensity: float = 0.75
 
     # Mission and navigation
     navigation_mode: str = "scaffold"
@@ -434,6 +441,24 @@ class SimulationConfig:
             )
         if self.cell_m is not None and not (math.isfinite(self.cell_m) and self.cell_m > 0):
             raise ValueError("cell_m must be positive")
+        procedural_ratios = (
+            "procedural_safe_coverage",
+            "procedural_hazard_density",
+            "procedural_dune_density",
+            "procedural_boulder_density",
+            "procedural_sharp_rock_density",
+        )
+        for name in procedural_ratios:
+            value = getattr(self, name)
+            if not math.isfinite(value) or not 0.0 <= value <= 1.0:
+                raise ValueError(f"{name} must be finite and between 0 and 1")
+        for name in (
+            "procedural_topographic_variation",
+            "procedural_slope_intensity",
+        ):
+            value = getattr(self, name)
+            if not math.isfinite(value) or value < 0:
+                raise ValueError(f"{name} must be finite and >= 0")
         if self.flat_drain < 0:
             raise ValueError("flat_drain must be >= 0")
         if self.max_steps <= 0:

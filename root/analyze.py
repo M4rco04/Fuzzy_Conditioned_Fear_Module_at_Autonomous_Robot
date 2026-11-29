@@ -61,8 +61,13 @@ def _map_text(args: argparse.Namespace) -> str:
 
     cell = args.cell_m if args.cell_m is not None else DEFAULT_CELL_M[args.map_source]
     size = f"{getattr(args, 'width', 50)}×{getattr(args, 'height', 50)} hex cells of {cell:g} m"
-    return (f"terrain: **{REAL_MAPS[args.map_source].title}**, a window of {size} "
-            "per seed (the seed picks the part of the map)")
+    if args.map_source == "procedural":
+        title = "Procedural terrain"
+        seed_text = "the seed controls the generated terrain"
+    else:
+        title = REAL_MAPS[args.map_source].title
+        seed_text = "the seed picks the part of the map"
+    return f"terrain: **{title}**, a window of {size} per seed ({seed_text})"
 
 
 def _run_one(task: tuple[SimulationConfig, str, str, int, str, int]) -> dict[str, Any]:

@@ -15,6 +15,7 @@ import numpy as np
 from config.config import DEFAULT_CONFIG, SimulationConfig
 from src.agents.rover import Pioneer3DXAgent
 from src.communication.swarm import SwarmBroadcaster
+from src.environment.generator import MarsMapGenerator
 from src.environment.real_maps import RealMapGenerator
 from src.environment.terrain import (
     SafeRegolith,
@@ -120,6 +121,31 @@ class MarsSimulation(mesa.Model):
         self, terrain_layout: Mapping[Position, Any] | None
     ) -> None:
         if terrain_layout is None:
+            if self.config.map_source == "procedural":
+                procedural = MarsMapGenerator(
+                    self.config.width,
+                    self.config.height,
+                    seed=self.seed,
+                    safe_coverage=self.config.procedural_safe_coverage,
+                    hazard_density=self.config.procedural_hazard_density,
+                    dune_density=self.config.procedural_dune_density,
+                    boulder_density=self.config.procedural_boulder_density,
+                    sharp_rock_density=self.config.procedural_sharp_rock_density,
+                    topographic_variation=self.config.procedural_topographic_variation,
+                    slope_intensity=self.config.procedural_slope_intensity,
+                )
+                elevation, slope = procedural.generate_topography()
+                layout = procedural.assign_terrain_classes(self, elevation, slope)
+                self.map_info = {
+                    "map": "procedural",
+                    "cell_m": self.cell_m,
+                    "seed": self.seed,
+                }
+                for position, patch in layout:
+                    self.grid.place_agent(patch, position)
+                    self._terrain_by_pos[position] = patch
+                return
+
             real = RealMapGenerator(
                 self.config.map_source,
                 self.config.width,

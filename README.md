@@ -7,9 +7,10 @@ circumstances of that event. The project compares this rover with a rover
 without anxiety, with a rover driven by expert fuzzy rules (no learning) and
 with a swarm that shares learned dangers by radio.
 
-The terrain comes from **real maps**: the Jezero crater on Mars and the
-Atacama Desert on Earth (`real_maps/`). The seed picks which part of the map
-a simulation uses. The drive and traction of the rover follow the measured
+The terrain can come from **real maps**: the Jezero crater on Mars and the
+Atacama Desert on Earth (`real_maps/`), or from the procedural terrain
+generator (`procedural`). The seed picks which part of a real map is used or
+controls the generated terrain. The drive and traction of the rover follow the measured
 Pioneer P3-AT of Wang et al. (2015); loose sand and dust storms are corrected
 with field data of Mars rovers.
 
@@ -17,8 +18,9 @@ with field data of Mars rovers.
 
 The project uses [uv](https://docs.astral.sh/uv/); dependencies install on the
 first run. Every command accepts `--help`. All simulation commands take
-`--map mars|atacama` (default `mars`) and `--cell-m` (size of one hex cell in
-metres; default 50 on Mars, 20 in the Atacama).
+`--map mars|atacama|procedural` (default `mars`) and `--cell-m` (size of one
+hex cell in metres; default 50 on Mars and for procedural terrain, 20 in the
+Atacama).
 
 ### `uv run analyze` — main experiment
 
@@ -31,7 +33,7 @@ significance tests and figures to `results/analysis/`.
 |---|---|---|
 | `-n`, `--runs` | `30` | Simulations per variant and test. |
 | `--workers` | `1` | Parallel processes. |
-| `--map` | `mars` | `mars` (Jezero crater) or `atacama` (Atacama Desert). |
+| `--map` | `mars` | `mars` (Jezero crater), `atacama` (Atacama Desert), or `procedural` (legacy terrain generator). |
 | `--cell-m` | map default | Size of one hex cell [m]. |
 | `--tests` | both | `exploration` and/or `goal_navigation`. |
 | `--base-seed` | `0` | First seed; seeds `base … base+n−1` pick the parts of the map. |
@@ -70,7 +72,7 @@ seeds 0–99 with `uv run tune`) with the frozen default parameters, and writes
 | `-n`, `--runs` | `100` | Simulations per condition and test. |
 | `--sens-runs` | `50` | Simulations per sensitivity point. |
 | `--parts` | all four | Subset of `swarm ablation sensitivity noise`. |
-| `--map`, `--cell-m` | `mars`, map default | Terrain. |
+| `--map`, `--cell-m` | `mars`, map default | Terrain: `mars`, `atacama`, or `procedural`. |
 | `--base-seed` | `1000` | First held-out seed. |
 | `--workers` | `4` | Parallel processes. |
 | `--max-steps` | `500` | Step limit per simulation. |
@@ -110,7 +112,7 @@ Serves the terrain, animated rovers, telemetry and playback controls at
 |---|---|---|
 | `--navigation-mode` | `scaffold` | `scaffold` (non-scientific walker), `online` (plain), `emotional` (anxiety), `fuzzy` (expert fuzzy rules), `swarm_emotional` (anxiety shared by radio). |
 | `--mission-mode` | `exploration` | `exploration` or `goal_navigation`. |
-| `--map`, `--cell-m` | `mars`, map default | Terrain. |
+| `--map`, `--cell-m` | `mars`, map default | Terrain: `mars`, `atacama`, or `procedural`. |
 | `--rovers` | `3` | Number of rovers. |
 | `--seed` | `2025` | Seed (part of the map). |
 | `--max-steps` | `500` | Step limit. |
@@ -129,7 +131,7 @@ Prints the end state of every rover and writes `episode.json`.
 |---|---|---|
 | `--navigation-mode` | `scaffold` | As for the server. |
 | `--mission-mode` | `exploration` | `exploration` or `goal_navigation`. |
-| `--map`, `--cell-m` | `mars`, map default | Terrain. |
+| `--map`, `--cell-m` | `mars`, map default | Terrain: `mars`, `atacama`, or `procedural`. |
 | `--seed` | `42` | Seed (part of the map). |
 | `--rovers` | `3` | Number of rovers. |
 | `--width`, `--height` | `50`, `50` | Map window. |
@@ -149,7 +151,7 @@ same number of rovers), with plots and a Markdown report in `results/main/`.
 | `--seed-count` | `30` | Seeds (parts of the map) per variant. |
 | `--base-seed` | `0` | First seed. |
 | `--rovers` | `3` | Rovers in every variant. |
-| `--map`, `--cell-m` | config default | Terrain. |
+| `--map`, `--cell-m` | config default | Terrain: `mars`, `atacama`, or `procedural`. |
 | `--workers` | `1` | Parallel processes. |
 | `--width`, `--height`, `--max-steps` | `50`, `50`, `500` | Map window and step limit. |
 | `--config` | – | JSON file with a saved `SimulationConfig`. |
@@ -158,7 +160,61 @@ same number of rovers), with plots and a Markdown report in `results/main/`.
 
 ### `uv run show_map` — terrain preview
 
-Shows a map window in Matplotlib: `uv run show_map --map atacama --seed 3`.
+Opens both visualizations for the selected terrain:
+
+- a 3D terrain viewer in a local web server at
+  `http://127.0.0.1:8000/?map_only=1`;
+- two Matplotlib panels for terrain categories and slope heatmap.
+
+```bash
+uv run show_map --map atacama --seed 3
+uv run show_map --map procedural --seed 7 --width 50 --height 50
+```
+
+## Procedural terrain
+
+`--map procedural` uses `MarsMapGenerator` from
+`src/environment/generator.py` instead of one of the real-map rasters. The
+generator combines broad and detail fractal noise, domain warping, localized
+craters and ridges, elongated dune fields, rock clusters and seeded dust
+storms. Terrain classes are organized around a base network of winding safe
+corridors: corridors cross the map horizontally and vertically, hazardous
+features are added in smaller spatial groups, and an impassable boulder barrier
+is not allowed to cover the full width or height. The default balance uses
+about 44% Safe Regolith and denser Ventifact, boulder, ridge, shadow, and
+localized dust fields. Boulder fields include individual blocks and narrow
+passages, while winding safe corridors and post-processing preserve horizontal,
+vertical, and alternative traversable routes. The final traversable masks are
+checked for left-to-right and top-to-bottom routes without converting every
+hazard into Safe Regolith.
+
+The implementation provides the following `SimulationConfig` parameters for
+saved JSON configurations:
+
+| Parameter | Default | Meaning |
+|---|---:|---|
+| `procedural_safe_coverage` | `0.44` | Target share of safe corridor and network cells. |
+| `procedural_hazard_density` | `0.53` | Density of feature-gated hazardous terrain. |
+| `procedural_dune_density` | `0.10` | Relative density of irregular dune fields. |
+| `procedural_boulder_density` | `0.16` | Relative density of localized boulder clusters. |
+| `procedural_sharp_rock_density` | `0.18` | Relative density of dense sharp-rock formations. |
+| `procedural_topographic_variation` | `1.0` | Scale of broad and localized elevation variation. |
+| `procedural_slope_intensity` | `0.75` | Scale applied to computed topographic slopes. |
+
+Select procedural terrain in existing CLI commands with `--map procedural`.
+The seed is reproducible: identical generator settings and seeds generate the
+same terrain, while different seeds vary formations and route layouts.
+
+```bash
+# Headless simulation
+uv run simulate --map procedural --seed 42 --width 50 --height 50 --rovers 3
+
+# 3D plus 2D terrain preview
+uv run show_map --map procedural --seed 42 --width 50 --height 50
+
+# Monte Carlo experiments
+uv run batch-run --map procedural --base-seed 100 --seed-count 30 --workers 15
+```
 
 ### Tests
 
