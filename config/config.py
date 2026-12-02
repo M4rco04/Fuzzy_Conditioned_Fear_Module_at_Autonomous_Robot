@@ -215,6 +215,27 @@ class SimulationConfig:
     procedural_sharp_rock_density: float = 0.18
     procedural_topographic_variation: float = 1.0
     procedural_slope_intensity: float = 0.75
+    procedural_gorges_enabled: bool = False
+    procedural_gorge_extent: str = "full"
+    procedural_gorge_length_fraction: float = 0.6
+    procedural_gorge_trunk_count: int = 1
+    procedural_gorge_meander: float = 0.5
+    procedural_gorge_branch_probability: float = 0.5
+    procedural_gorge_max_branch_depth: int = 2
+    procedural_gorge_trunk_width: int = 5
+    procedural_gorge_branch_width: int = 3
+    procedural_gorge_wall_thickness: int = 1
+    procedural_gorge_wall_slope_deg: float = 36.0
+    procedural_gorge_depth_m: float | None = None
+    procedural_gorge_depth_variation: float = 0.10
+    procedural_gorge_ramp_spacing: int = 14
+    procedural_gorge_ramp_width: int = 2
+    procedural_gorge_ramp_max_slope_deg: float = 14.0
+    procedural_gorge_ramp_geometry: str = "gradual"
+    procedural_gorge_min_separation: int = 3
+    procedural_gorge_max_area_fraction: float = 0.35
+    procedural_gorge_floor_sand_bias: float = 1.5
+    procedural_gorge_floor_boulder_bias: float = 1.3
 
     # Mission and navigation
     navigation_mode: str = "scaffold"
@@ -417,7 +438,9 @@ class SimulationConfig:
             object.__setattr__(self, "targets", tuple(tuple(p) for p in self.targets))
         if self.real_map_origin_m is not None:
             object.__setattr__(
-                self, "real_map_origin_m", tuple(float(v) for v in self.real_map_origin_m)
+                self,
+                "real_map_origin_m",
+                tuple(float(v) for v in self.real_map_origin_m),
             )
 
     def validate(self) -> None:
@@ -439,7 +462,9 @@ class SimulationConfig:
             raise ValueError(
                 f"Unknown map_source {self.map_source!r}; expected one of {MAP_SOURCES}"
             )
-        if self.cell_m is not None and not (math.isfinite(self.cell_m) and self.cell_m > 0):
+        if self.cell_m is not None and not (
+            math.isfinite(self.cell_m) and self.cell_m > 0
+        ):
             raise ValueError("cell_m must be positive")
         procedural_ratios = (
             "procedural_safe_coverage",
@@ -459,6 +484,53 @@ class SimulationConfig:
             value = getattr(self, name)
             if not math.isfinite(value) or value < 0:
                 raise ValueError(f"{name} must be finite and >= 0")
+        if (self.width < 16 or self.height < 16) and self.procedural_gorges_enabled:
+            raise ValueError("Gorge generation requires a map at least 16x16 cells")
+        if self.procedural_gorge_extent not in ("full", "partial"):
+            raise ValueError("procedural_gorge_extent must be 'full' or 'partial'")
+        if not 0.1 <= self.procedural_gorge_length_fraction <= 1.0:
+            raise ValueError("procedural_gorge_length_fraction must be in [0.1, 1.0]")
+        if self.procedural_gorge_trunk_count < 1:
+            raise ValueError("procedural_gorge_trunk_count must be >= 1")
+        if not 0.0 <= self.procedural_gorge_meander <= 1.0:
+            raise ValueError("procedural_gorge_meander must be in [0, 1]")
+        if not 0.0 <= self.procedural_gorge_branch_probability <= 1.0:
+            raise ValueError("procedural_gorge_branch_probability must be in [0, 1]")
+        if self.procedural_gorge_max_branch_depth < 0:
+            raise ValueError("procedural_gorge_max_branch_depth must be >= 0")
+        if not 2 <= self.procedural_gorge_trunk_width <= 5:
+            raise ValueError("procedural_gorge_trunk_width must be in [2, 5]")
+        if not 1 <= self.procedural_gorge_branch_width <= 3:
+            raise ValueError("procedural_gorge_branch_width must be in [1, 3]")
+        if not 1 <= self.procedural_gorge_wall_thickness <= 3:
+            raise ValueError("procedural_gorge_wall_thickness must be in [1, 3]")
+        if not 30.0 <= self.procedural_gorge_wall_slope_deg <= 42.0:
+            raise ValueError("procedural_gorge_wall_slope_deg must be in [30, 42]")
+        if self.procedural_gorge_depth_m is not None:
+            if not math.isfinite(self.procedural_gorge_depth_m):
+                raise ValueError("procedural_gorge_depth_m must be finite")
+            if self.procedural_gorge_depth_m < 20.0:
+                raise ValueError("procedural_gorge_depth_m must be >= 20")
+        if not 0.0 <= self.procedural_gorge_depth_variation <= 1.0:
+            raise ValueError("procedural_gorge_depth_variation must be in [0, 1]")
+        if self.procedural_gorge_ramp_spacing < 1:
+            raise ValueError("procedural_gorge_ramp_spacing must be >= 1")
+        if self.procedural_gorge_ramp_width < 1:
+            raise ValueError("procedural_gorge_ramp_width must be >= 1")
+        if not 0.0 <= self.procedural_gorge_ramp_max_slope_deg <= 18.0:
+            raise ValueError("procedural_gorge_ramp_max_slope_deg must be in [0, 18]")
+        if self.procedural_gorge_ramp_geometry not in ("gradual", "compact"):
+            raise ValueError(
+                "procedural_gorge_ramp_geometry must be 'gradual' or 'compact'"
+            )
+        if self.procedural_gorge_min_separation < 0:
+            raise ValueError("procedural_gorge_min_separation must be >= 0")
+        if not 0.0 <= self.procedural_gorge_max_area_fraction <= 1.0:
+            raise ValueError("procedural_gorge_max_area_fraction must be in [0, 1]")
+        if self.procedural_gorge_floor_sand_bias < 0:
+            raise ValueError("procedural_gorge_floor_sand_bias must be >= 0")
+        if self.procedural_gorge_floor_boulder_bias < 0:
+            raise ValueError("procedural_gorge_floor_boulder_bias must be >= 0")
         if self.flat_drain < 0:
             raise ValueError("flat_drain must be >= 0")
         if self.max_steps <= 0:
@@ -507,9 +579,13 @@ class SimulationConfig:
         if not 1 <= self.sand_stuck_min_steps <= self.sand_stuck_max_steps:
             raise ValueError("sand stuck steps must satisfy 1 <= min <= max")
         if not 0.0 <= self.dust_solar_fraction <= 1.0 or self.dust_shading_radius < 0:
-            raise ValueError("dust_solar_fraction in [0, 1] and dust_shading_radius >= 0")
+            raise ValueError(
+                "dust_solar_fraction in [0, 1] and dust_shading_radius >= 0"
+            )
         if self.sand_embed_slope_deg <= 0 or self.sand_slope_exponent <= 0:
-            raise ValueError("sand_embed_slope_deg and sand_slope_exponent must be positive")
+            raise ValueError(
+                "sand_embed_slope_deg and sand_slope_exponent must be positive"
+            )
         if self.lrta_lookahead < 1:
             raise ValueError("lrta_lookahead must be >= 1")
         if self.goal_waypoints < 1:
@@ -544,7 +620,9 @@ class SimulationConfig:
             raise ValueError("risk_aversion and stress_risk_aversion must be >= 0")
 
         if self.mission_mode == "exploration" and self.targets is not None:
-            raise ValueError("Explicit targets are only allowed in goal_navigation mode")
+            raise ValueError(
+                "Explicit targets are only allowed in goal_navigation mode"
+            )
         if self.targets is not None:
             if len(self.targets) < self.num_rovers:
                 raise ValueError("Not enough explicit targets for all rovers")
@@ -604,7 +682,12 @@ class SimulationConfig:
         return replace(self, **changes)
 
     def config_hash(self) -> str:
-        payload = json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":"))
+        data = self.to_dict()
+        if not self.procedural_gorges_enabled:
+            for name in list(data):
+                if name.startswith("procedural_gorge"):
+                    data.pop(name, None)
+        payload = json.dumps(data, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
 
     def save(self, path: str | Path) -> None:

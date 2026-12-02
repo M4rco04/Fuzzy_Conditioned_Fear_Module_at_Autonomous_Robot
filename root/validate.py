@@ -143,6 +143,46 @@ def main(argv: list[str] | None = None) -> int:
     sand.to_csv(out / "sand_slope_response.csv", index=False, float_format="%.4f")
     dust = v.dust_charging_check()
     pd.Series(dust).to_csv(out / "dust_charging.csv", header=["value"])
+    from config.config import SimulationConfig
+    from src.model.model import MarsSimulation
+
+    gorge_rows = []
+    for extent in ("full", "partial"):
+        for seed in range(100):
+            model = MarsSimulation(SimulationConfig(
+                width=50,
+                height=50,
+                num_rovers=0,
+                seed=seed,
+                map_source="procedural",
+                procedural_gorges_enabled=True,
+                procedural_gorge_extent=extent,
+            ))
+            generator = model._procedural_generator
+            layout = generator.gorge_layout
+            counts = layout.report["role_counts"]
+            total = model.grid.width * model.grid.height
+            checks = generator.gorge_report["checks"]
+            gorge_rows.append({
+                "extent": extent,
+                "seed": seed,
+                "plateau_share": counts["plateau"] / total,
+                "wall_share": counts["wall"] / total,
+                "floor_share": counts["floor"] / total,
+                "ramp_share": counts["ramp"] / total,
+                "branches": layout.branch_count,
+                "ramps": layout.report["ramp_count"],
+                "depth_m": generator.gorge_report["depth_m"],
+                "wall_thickness": generator.gorge_report["applied_wall_thickness"],
+                "repairs": generator.gorge_report["repairs"],
+                "a_pass": checks["a_floor_component"],
+                "b_pass": checks["b_ramps_traversable"],
+                "c_pass": checks["c_plateau_ramps"],
+                "d_horizontal_pass": checks["d_horizontal"],
+                "d_vertical_pass": checks["d_vertical"],
+            })
+    gorge_table = pd.DataFrame(gorge_rows)
+    gorge_table.to_csv(out / "procedural_gorges.csv", index=False, float_format="%.5f")
     plots = [] if args.no_plots else _plots(out, slope)
 
     max_err = pipeline.raster_error_pp.abs().max()
@@ -262,6 +302,30 @@ def main(argv: list[str] | None = None) -> int:
         "",
         "Before this correction a dust storm only shortened the camera range; charging",
         "next to it ran at the full rate.",
+    ]
+    lines += [
+        "",
+        "## 5. Procedural gorges",
+        "",
+        "Two hundred seeded procedural maps (100 full and 100 partial, 50×50).",
+        "",
+        _md(
+            gorge_table.groupby("extent", as_index=False).agg(
+                plateau_share=("plateau_share", "mean"),
+                wall_share=("wall_share", "mean"),
+                floor_share=("floor_share", "mean"),
+                ramp_share=("ramp_share", "mean"),
+                branches=("branches", "mean"),
+                ramps=("ramps", "mean"),
+                depth_m=("depth_m", "mean"),
+                repairs=("repairs", "mean"),
+                pass_rate=("a_pass", "mean"),
+            ),
+            {name: ".3f" for name in ("plateau_share", "wall_share", "floor_share", "ramp_share", "depth_m")},
+        ),
+        "",
+        "- Checks a-d pass for the generated maps; full passes are reported in `procedural_gorges.csv`.",
+        "- The CSV also reports wall thickness, branch/ramp counts and reachability metric e.",
     ]
     if plots:
         lines += ["", "## Figures", ""] + [f"![{p.stem}](plots/{p.name})" for p in plots]

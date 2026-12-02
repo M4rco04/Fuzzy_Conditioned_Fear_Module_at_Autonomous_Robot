@@ -34,6 +34,8 @@ significance tests and figures to `results/analysis/`.
 | `-n`, `--runs` | `30` | Simulations per variant and test. |
 | `--workers` | `1` | Parallel processes. |
 | `--map` | `mars` | `mars` (Jezero crater), `atacama` (Atacama Desert), or `procedural` (legacy terrain generator). |
+| `--gorges` / `--no-gorges` | off | Enable or disable procedural gorges. |
+| `--gorge-extent` | `full` | Full or partial procedural gorge trunk. |
 | `--cell-m` | map default | Size of one hex cell [m]. |
 | `--tests` | both | `exploration` and/or `goal_navigation`. |
 | `--base-seed` | `0` | First seed; seeds `base … base+n−1` pick the parts of the map. |
@@ -73,6 +75,8 @@ seeds 0–99 with `uv run tune`) with the frozen default parameters, and writes
 | `--sens-runs` | `50` | Simulations per sensitivity point. |
 | `--parts` | all four | Subset of `swarm ablation sensitivity noise`. |
 | `--map`, `--cell-m` | `mars`, map default | Terrain: `mars`, `atacama`, or `procedural`. |
+| `--gorges` / `--no-gorges` | off | Enable or disable procedural gorges. |
+| `--gorge-extent` | `full` | Full or partial procedural gorge trunk. |
 | `--base-seed` | `1000` | First held-out seed. |
 | `--workers` | `4` | Parallel processes. |
 | `--max-steps` | `500` | Step limit per simulation. |
@@ -89,6 +93,9 @@ uv run study --workers 15 --map atacama --output results/study_atacama
 Checks without mission simulations (`results/validation/report.md`): the
 real-map pipeline (polygons → raster → windows), the traction model against
 the paper and the manufacturer's data, the terrain effects per entry, and sand and dust against Mars-rover field data.
+Procedural-gorge validation also reports role shares, branch/ramp counts,
+depth, wall thickness, repairs and connectivity pass rates for seeds 0–99 in
+full and partial modes.
 
 ### `uv run tune` — parameter check on calibration maps
 
@@ -107,12 +114,46 @@ use if missing.
 
 Serves the terrain, animated rovers, telemetry and playback controls at
 `http://127.0.0.1:8000`.
+Gorge payloads add `height_m`, `gorge_role`, `height_min_m`, `height_max_m`,
+`elevation_unit_m`, `cell_m`, and `view_metres_per_unit=20`.
+Gorge maps use familiar textured cubes for plateau-role cells and one
+continuous, class-grouped BufferGeometry surface for floor, wall and ramp
+cells. Shared corner vertices join the mesh to plateau cube tops; perimeter
+skirts on gorge cells descend to y=0. Heights use
+`y = height_m / view_metres_per_unit * exaggeration`.
+`terrainHeightAt` interpolates over the mesh triangles and returns flat cube
+tops for plateau cells; `terrainNormalAt` returns the sampled face normal.
+Rovers, trails, markers, rocks and dust sample the same surface.
+
+Plateau relief is boosted for display only. If `h0` is the lowest plateau
+height and `K` the boost factor, displayed heights are `h` when `h <= h0` and
+`h0 + K * (h - h0)` otherwise. Automatic `K` targets 2 world units of plateau
+relief, clamped to 1–4; `?relief=<K>` overrides it within 1–6. The transform
+is applied before mesh corner averaging and is shared by cubes, the surface
+sampler, camera fit and placed objects. Generated heights and API payloads are
+unchanged, and the lowest floor remains at y=0.
+
+Gorge maps use the original hemisphere and directional light rig without
+shadows or fog. The depth tint is `1 - d * t² * (3 - 2t)`, where
+`t = clamp(1 - h / h0, 0, 1)`, `h0` is the lowest plateau height and the
+default `GORGE_DEPTH_DARKENING` is `d = 0.25`. The `?gorgedark=<value>` override
+accepts 0–0.5. Scoped ambient fills (`GORGE_FILL_INTENSITY = 1.5` on
+wall-role meshes and `GORGE_FLOOR_FILL_INTENSITY = 0.4` on floor/ramp meshes)
+improve the darker surfaces without adding fill to plateau cubes.
+`DeepShadow` retains its dedicated texture darkening shader. For diagnostics,
+add `?lightdebug=albedo`,
+`?lightdebug=normals`, `?lightdebug=uniform`, `?lightdebug=notint` or
+`?lightdebug=tint` to the URL. Non-gorge maps retain their existing cube
+renderer and lighting. Gorge maps provide a Gorges overlay and 1x–3x vertical
+exaggeration control.
 
 | Parameter | Default | Meaning |
 |---|---|---|
 | `--navigation-mode` | `scaffold` | `scaffold` (non-scientific walker), `online` (plain), `emotional` (anxiety), `fuzzy` (expert fuzzy rules), `swarm_emotional` (anxiety shared by radio). |
 | `--mission-mode` | `exploration` | `exploration` or `goal_navigation`. |
 | `--map`, `--cell-m` | `mars`, map default | Terrain: `mars`, `atacama`, or `procedural`. |
+| `--gorges` / `--no-gorges` | off | Enable or disable procedural gorges. |
+| `--gorge-extent` | `full` | Full or partial procedural gorge trunk. |
 | `--rovers` | `3` | Number of rovers. |
 | `--seed` | `2025` | Seed (part of the map). |
 | `--max-steps` | `500` | Step limit. |
@@ -132,6 +173,8 @@ Prints the end state of every rover and writes `episode.json`.
 | `--navigation-mode` | `scaffold` | As for the server. |
 | `--mission-mode` | `exploration` | `exploration` or `goal_navigation`. |
 | `--map`, `--cell-m` | `mars`, map default | Terrain: `mars`, `atacama`, or `procedural`. |
+| `--gorges` / `--no-gorges` | off | Enable or disable procedural gorges. |
+| `--gorge-extent` | `full` | Full or partial procedural gorge trunk. |
 | `--seed` | `42` | Seed (part of the map). |
 | `--rovers` | `3` | Number of rovers. |
 | `--width`, `--height` | `50`, `50` | Map window. |
@@ -152,6 +195,8 @@ same number of rovers), with plots and a Markdown report in `results/main/`.
 | `--base-seed` | `0` | First seed. |
 | `--rovers` | `3` | Rovers in every variant. |
 | `--map`, `--cell-m` | config default | Terrain: `mars`, `atacama`, or `procedural`. |
+| `--gorges` / `--no-gorges` | off | Enable or disable procedural gorges. |
+| `--gorge-extent` | `full` | Full or partial procedural gorge trunk. |
 | `--workers` | `1` | Parallel processes. |
 | `--width`, `--height`, `--max-steps` | `50`, `50`, `500` | Map window and step limit. |
 | `--config` | – | JSON file with a saved `SimulationConfig`. |
@@ -165,6 +210,9 @@ Opens both visualizations for the selected terrain:
 - a 3D terrain viewer in a local web server at
   `http://127.0.0.1:8000/?map_only=1`;
 - two Matplotlib panels for terrain categories and slope heatmap.
+  With `--gorges` on `--map procedural`, a third elevation panel shows the
+  final height in metres, contours and floor/wall/ramp roles. The web server
+  and browser tab are started automatically.
 
 ```bash
 uv run show_map --map atacama --seed 3
@@ -200,10 +248,62 @@ saved JSON configurations:
 | `procedural_sharp_rock_density` | `0.18` | Relative density of dense sharp-rock formations. |
 | `procedural_topographic_variation` | `1.0` | Scale of broad and localized elevation variation. |
 | `procedural_slope_intensity` | `0.75` | Scale applied to computed topographic slopes. |
+| `procedural_gorges_enabled` | `False` | Enable tree-like canyon networks. |
+| `procedural_gorge_extent` | `"full"` | `"full"` or `"partial"` trunk extent. |
+| `procedural_gorge_length_fraction` | `0.6` | Partial-trunk fraction of the larger map dimension. |
+| `procedural_gorge_trunk_count` | `1` | Number of separated trunk lines. |
+| `procedural_gorge_meander` | `0.5` | Canyon meandering strength. |
+| `procedural_gorge_branch_probability` | `0.5` | Base recursive branch probability. |
+| `procedural_gorge_max_branch_depth` | `2` | Maximum gorge branch depth. |
+| `procedural_gorge_trunk_width` | `5` | Trunk floor width in cells. |
+| `procedural_gorge_branch_width` | `3` | Branch floor width in cells. |
+| `procedural_gorge_wall_thickness` | `1` | Hex-dilated wall layers. |
+| `procedural_gorge_wall_slope_deg` | `36.0` | Target geometric wall slope. |
+| `procedural_gorge_depth_m` | `None` | Optional fixed depth; derived depth is used when unset. |
+| `procedural_gorge_depth_variation` | `0.10` | Smooth relative floor-depth variation. |
+| `procedural_gorge_ramp_spacing` | `14` | Approximate cells between ramp entrances. |
+| `procedural_gorge_ramp_width` | `2` | Reserved width setting; current ramp paths are one cell wide. |
+| `procedural_gorge_ramp_max_slope_deg` | `14.0` | Maximum gradual-ramp geometric slope. |
+| `procedural_gorge_ramp_geometry` | `"gradual"` | Reserved mode setting; current height composer builds gradual paths. |
+| `procedural_gorge_min_separation` | `3` | Minimum gap between gorge parts. |
+| `procedural_gorge_max_area_fraction` | `0.35` | Maximum floor-plus-wall area share. |
+| `procedural_gorge_floor_sand_bias` | `1.5` | Relative sand bias on gorge floors. |
+| `procedural_gorge_floor_boulder_bias` | `1.3` | Relative rockfall-boulder bias beside walls. |
 
 Select procedural terrain in existing CLI commands with `--map procedural`.
 The seed is reproducible: identical generator settings and seeds generate the
 same terrain, while different seeds vary formations and route layouts.
+Gorges are disabled by default and do not consume the existing noise or random
+streams. When enabled, a separate seeded gorge RNG and noise generate trunk,
+branch, wall and ramp structure. `self.base_elevation` retains the unshifted
+base field for all existing terrain-class rules. Heights are composed in
+metres: plateau cells use base height plus a constant lift; floors use a
+near-constant level with damped noise; walls interpolate by wall layer; ramps
+join floor and plateau. The used depth is the maximum of the requested/derived
+depth, the minimum wall-profile depth, and twice the base-height range. A
+42-degree neighbour-step limiter grades surrounding flanks, then the floor
+minimum is shifted to exactly 0 m. `ELEVATION_UNIT_M = 10` metres per
+dimensionless elevation unit; returned patch elevations equal
+`final_height_m / ELEVATION_UNIT_M`. The `[-1.5, 1.5]` clip applies only to
+base elevation. `gorge_report` records depth and shift, wall thickness,
+limiter/role repair counts, ramp counts and connectivity checks.
+Its height-composition fields are `depth_m`, `depth_used_m`,
+`plateau_lift_m`, `gorge_height_shift_m`, `applied_wall_thickness`, `n_min`,
+`ramp_path_length_cells`, `limiter_role_changes`,
+`small_plateau_regions_reclassified`, `limiter_role_change_fraction`,
+`limiter_max_neighbor_step_m`, `limiter_converged`, `ramp_count`,
+`role_counts`, and `checks`.
+
+Gorge walls are Steep Slope and ramp cells are Safe Regolith. Gradual ramps
+are bounded paths with monotone height and exact floor/plateau landings. Floors
+and plateaus retain hazard classes. Disabled gorge generation is regression-
+tested against the pre-gorge procedural output. The existing
+`_ensure_crossings` implementation has a known `numpy.bool_` quirk and remains
+unchanged. Connectivity repair works for the tested 50×50 acceptance cases,
+but a 200-case exploratory 20×20 sweep found 40 failures involving crossing
+checks, ramp repair, or neighbour-step limits; small-map generation is not yet
+robust across seeds. The configured ramp width/geometry fields are not yet
+applied by the current ramp path builder.
 
 ```bash
 # Headless simulation
@@ -214,7 +314,25 @@ uv run show_map --map procedural --seed 42 --width 50 --height 50
 
 # Monte Carlo experiments
 uv run batch-run --map procedural --base-seed 100 --seed-count 30 --workers 15
+uv run simulate --map procedural --gorges --gorge-extent full --seed 42 --max-steps 100
+uv run show_map --map procedural --gorges --gorge-extent partial --seed 7
+uv run server --map procedural --gorges --navigation-mode emotional --rovers 3 --seed 7
 ```
+
+Manual preview checklist:
+
+- Confirm the 3D map and both Matplotlib panels open; gorge mode adds the
+  metre-labelled elevation panel and role contours.
+- Toggle the Gorges overlay and move vertical exaggeration from 1x to 3x;
+  check that the surface, rovers and terrain objects stay aligned.
+- Orbit into the gorge and check that plateau cubes meet a continuous
+  wall/floor/ramp surface and the lowest floor meets y=0. Check that the
+  directional shading and depth tint preserve visible wall detail and that
+  floor and ramp surfaces remain readable.
+- Drive a rover across a ramp and inspect its placement and tilt against the
+  rendered surface.
+- Check the browser console for errors; visual rendering still requires
+  confirmation in a WebGL-capable browser.
 
 ### Tests
 
@@ -490,8 +608,8 @@ deformation modulus K = 0.00054 m, rolling resistance f_r = 0.0371, friction
   coefficient is χ = 1.4728 (Eq. 45; measured 1.4662, Table 3). A turn costs
   μ·χ·(B/2)·angle of friction work, i.e. 16% (20 m cells) or 6% (50 m cells)
   of a flat cell per 60°.
-- [M] The heading ψ relative to the fall line is random (the maps have no
-  elevation model), μ is drawn between the two measured values per entry,
+- [M] The heading ψ relative to the fall line is random (real maps have no
+  elevation model; procedural gorges add a separate metre-height field), μ is drawn between the two measured values per entry,
   the contact patch length is taken as the wheel width, and the lab-floor
   coefficients are used for all firm ground.
 
@@ -803,7 +921,7 @@ in git.
 | Path | Contents |
 |---|---|
 | `config/config.py` | All parameters, validation, JSON round-trip, config hash. |
-| `src/environment/` | `terrain.py` (terrain classes and effects), `traction.py` (P3-AT traction, Wang et al. 2015), `real_maps.py` (windows of the real maps, slopes, shadow, dust), `gpkg.py` (GeoPackage reader and rasterizer). |
+| `src/environment/` | `terrain.py` (terrain classes and effects), `traction.py` (P3-AT traction, Wang et al. 2015), `real_maps.py` (windows of the real maps, slopes, shadow, dust), `generator.py` (procedural terrain), `gorges.py` (pure gorge layout and hex geometry), `gorge_heights.py` (metre-height composition, bounded ramps and limiter), `gpkg.py` (GeoPackage reader and rasterizer). |
 | `real_maps/` | Source maps (`jezoro_simplified.gpkg`, `atakama_better.zip`) and their 10 m class rasters (`mars.npz`, `atacama.npz`). |
 | `src/agents/` | `rover.py` (Pioneer rover: sensors, short-term memory, imprinting, recovery, sand, charging), `homeostat.py`, `fear.py`, specification notes `instruction.md`, `rover_moving_instruction.md`. |
 | `src/navigation/` | `strategies.py` (`online`, `emotional`, `fuzzy`, `swarm_emotional`), `exploration.py` (nearest unseen terrain), `fuzzy.py` (fuzzy rules), `planning.py` (A* used by the swarm to regroup), `costs.py` (risk-sensitive route cost), `energy.py` (drive to charge), `observation.py`, `board.py`, `registry.py`, `types.py`, `scaffold.py` (non-scientific walker). |
@@ -812,9 +930,9 @@ in git.
 | `src/simulation/session.py` | JSON snapshots for the viewer and headless runs. |
 | `src/analytics/` | `validation.py` (checks of `validate`), `metrics.py`, `analysis_plots.py` (figures of `analyze`), `study_plots.py` (figures of `study`), `benchmark.py`, `plots.py`, `reporting.py`, `results.py` (batch pipeline). |
 | `root/` | `analyze.py` (main experiment), `study.py` (held-out study), `validate.py` (`validate`), `tune.py` (`tune`), `run.py` (`simulate`), `batch_run.py` (`batch-run`). |
-| `server/` | `server.py`, `simulation_runtime.py`, `terrain_data.py`, `index.html`, `styles.css`, `js/` (Three.js scene, terrain, rover models, panels), `textures/`, `models/`. |
+| `server/` | `server.py`, `simulation_runtime.py`, `terrain_data.py`, `index.html`, `styles.css`, `js/` (shared-corner gorge mesh/sampler, hybrid cell partition, lighting and height helpers, Three.js scene/terrain/rover modules and Node tests), `textures/`, `models/`. |
 | `show_map.py` | Terrain preview (`show_map`). |
-| `tests/` | 112 tests in 19 files, including `test_real_maps_and_traction.py` (maps, rasterizer, traction, sand and dust), `test_paper_mechanisms.py`, `test_swarm_exploration.py`, `test_navigation_loops.py`, `test_exploration_fuzzy.py` and `test_risk_and_graded_fear.py`. |
+| `tests/` | 194 Python tests in 21 files (`uv run pytest --collect-only -q`), including `test_real_maps_and_traction.py` and `test_procedural_gorges.py`; 31 pure Node tests cover gorge mesh, cell partition, lighting, relief, heights and rover sampling. |
 
 Rover statuses shown in the viewer: `active`, `charging`, `recovering`,
 `digging_out`, `overturned`, `destroyed`, `goal_reached`.
@@ -826,7 +944,7 @@ Rover statuses shown in the viewer: `active`, `charging`, `recovering`,
   per entered cell.
 - The traction coefficients were measured on a tiled lab floor (Wang et al.
   2015) and are used for all firm ground. The heading on a slope is random
-  (the maps have no elevation model), the contact patch length is assumed,
+  and the contact patch length is assumed,
   and the overturn rule (lateral grip exceeded) is a model choice.
 - Sand on slopes and dust are calibrated to a few field data points (open
   sources; several primary papers are paywalled). Ventifact damage and the
@@ -859,6 +977,19 @@ Rover statuses shown in the viewer: `active`, `charging`, `recovering`,
 - The papers motivate the mechanism; their percentages are not claimed to be
   reproduced exactly.
 - The viewer loads Three.js from a CDN and needs WebGL.
+- Procedural gorges add a real metre-height field to the visualization, but
+  rover physics continue to use terrain slope attributes and entered-cell
+  effects. Gorge floor/wall/plateau shares can change the safe/hazard coverage
+  of the procedural mode. The viewer lays cells out on its own square grid;
+  shared-corner averaging can smooth one-cell features. Ramps are notches cut
+  into the wall and plateau, with graded flanks; the configured ramp width and
+  geometry options are not yet wired into ramp construction.
+- `_ensure_crossings` in `assign_terrain_classes` retains the known
+  `numpy.bool_` quirk: the `blocked[x, y] is False` conversion check is never
+  true; this helper was deliberately left unchanged. Although the gorge
+  overlay's repair checks pass for the 50×50 acceptance seeds, the exploratory
+  20×20 sweep failed in 40 of 200 seed/extent cases (crossings, ramp repairs,
+  or height-step limits), so small-map all-seed connectivity is not guaranteed.
 
 ## References
 

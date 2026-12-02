@@ -7,6 +7,7 @@
  */
 import * as THREE from "three";
 import { RoverModel } from "./RoverModel.js";
+import { surfaceSampleCoordinates } from "./RoverSurfaceSampling.js";
 
 const ACCENTS = [0xd97b3f, 0x6fb7ff, 0x72e0b0, 0xf2c28f];
 const FEAR_COLOR = 0xff5a4a;
@@ -125,6 +126,7 @@ export class RoverLayer {
     }
     const model = new RoverModel(data.rover_id, {
       accent: ACCENTS[data.rover_id % ACCENTS.length],
+      castShadow: !Array.isArray(this.terrain.gorge_role),
     });
     const world = this._worldPosition(data.position[0], data.position[1]);
     const heading = this._headingRadians(data);
@@ -192,6 +194,23 @@ export class RoverLayer {
     return 0.15;
   }
 
+  _surfaceNormal(gridX, gridY) {
+    if (this.terrainRenderer?.terrainNormalAt) {
+      const normal = this.terrainRenderer.terrainNormalAt(gridX, gridY);
+      if (Array.isArray(normal)) {
+        return new THREE.Vector3(normal[0], normal[1], normal[2]);
+      }
+    }
+    const left = this._heightAt(Math.max(0, gridX - 1), gridY);
+    const right = this._heightAt(Math.min(this.terrain.width - 1, gridX + 1), gridY);
+    const front = this._heightAt(gridX, Math.max(0, gridY - 1));
+    const back = this._heightAt(gridX, Math.min(this.terrain.height - 1, gridY + 1));
+    const dx = (right - left) * 0.35;
+    const dz = (back - front) * 0.35;
+    const length = Math.hypot(dx, dz, 1) || 1;
+    return new THREE.Vector3(-dx / length, 1 / length, -dz / length);
+  }
+
   _headingRadians(data) {
     const heading = data.heading ?? [0, 1];
     const dx = Number(heading[0]) || 0;
@@ -246,9 +265,19 @@ export class RoverLayer {
           state.target.z,
           moveProgress,
         );
-        const y = THREE.MathUtils.lerp(state.startY, state.targetY, moveProgress);
+        const gridX = x + (this.terrain.width - 1) / 2;
+        const gridZ = z + (this.terrain.height - 1) / 2;
+        const [sampleX, sampleZ] = surfaceSampleCoordinates(
+          this.terrain,
+          gridX,
+          gridZ,
+        );
+        const y = this.terrainRenderer?.heightAt
+          ? this.terrainRenderer.heightAt(sampleX, sampleZ) + 0.025
+          : THREE.MathUtils.lerp(state.startY, state.targetY, moveProgress);
+        const normal = this._surfaceNormal(sampleX, sampleZ);
         const previous = model.group.position.clone();
-        model.place({ x, y, z, headingRad: heading });
+        model.place({ x, y, z, headingRad: heading, surfaceNormal: normal });
 
         const travelled = Math.hypot(x - previous.x, z - previous.z);
         if (travelled > 0.0001) {
@@ -293,6 +322,12 @@ export class RoverLayer {
       position.y + 0.05,
       position.z + 0.18,
     );
+    const gridX = sprite.position.x + (this.terrain.width - 1) / 2;
+    const gridZ = sprite.position.z + (this.terrain.height - 1) / 2;
+    sprite.userData.gridX = gridX;
+    sprite.userData.gridZ = gridZ;
+    sprite.userData.heightOffset =
+      sprite.position.y - this._heightAt(gridX, gridZ);
     const scale = 0.18 + Math.random() * 0.12;
     sprite.scale.set(scale, scale * 0.7, 1);
     this.group.add(sprite);
@@ -315,7 +350,7 @@ export class RoverLayer {
   // ------------------------------------------------------------------
   // Trails, fear markers and event effects
   // ------------------------------------------------------------------
-  _updateTrail(entry, data) {
+  _updateTrail(entry, data, { force = false } = {}) {
     const id = data.rover_id;
     let line = this.trails.get(id);
     const path = data.path ?? [];
@@ -332,7 +367,7 @@ export class RoverLayer {
       this.trails.set(id, line);
       this.group.add(line);
     }
-    if (entry.state.trailLength === path.length) {
+    if (!force && entry.state.trailLength === path.length) {
       return;
     }
     entry.state.trailLength = path.length;
@@ -383,6 +418,7 @@ export class RoverLayer {
       marker.position.set(world.x, world.y + 0.035, world.z);
       marker.rotation.x = -Math.PI / 2;
       marker.userData.phase = Math.random() * Math.PI * 2;
+      marker.userData.gridPosition = position.slice();
       this.fearGroup.add(marker);
       this.fearMarkers.set(key, marker);
     }
@@ -440,6 +476,7 @@ export class RoverLayer {
     const world = this._worldPosition(position[0], position[1]);
     ring.position.set(world.x, world.y + 0.04, world.z);
     ring.rotation.x = -Math.PI / 2;
+    ring.userData.gridPosition = position.slice();
     ring.userData.age = 0;
     ring.userData.maxScale = maxScale;
     this.group.add(ring);
@@ -544,6 +581,54 @@ export class RoverLayer {
   focusPosition(id) {
     const entry = this.rovers.get(id);
     return entry ? entry.model.group.position.clone() : null;
+  }
+
+  refreshSurfacePositions() {
+    for (const [id, entry] of this.rovers) {
+      const position = entry.model.group.position;
+      const world = this._worldPosition(
+        position.x + (this.terrain.width - 1) / 2,
+        position.z + (this.terrain.height - 1) / 2,
+      );
+      entry.model.place({
+        x: position.x,
+        y: world.y,
+        z: position.z,
+        headingRad: entry.model.group.rotation.y,
+        surfaceNormal: this._surfaceNormal(
+          position.x + (this.terrain.width - 1) / 2,
+          position.z + (this.terrain.height - 1) / 2,
+        ),
+      });
+      entry.state.start.y = world.y;
+      entry.state.target.y = world.y;
+      entry.state.startY = world.y;
+      entry.state.targetY = world.y;
+      this._updateTrail(entry, entry.state.data, { force: true });
+      if (this.selectedId === id) {
+        this._updateSelectionRing(entry);
+      }
+    }
+
+    for (const marker of this.fearMarkers.values()) {
+      const [x, y] = marker.userData.gridPosition;
+      const world = this._worldPosition(x, y);
+      marker.position.set(world.x, world.y + 0.035, world.z);
+    }
+
+    for (const ring of this.effects) {
+      const [x, y] = ring.userData.gridPosition;
+      const world = this._worldPosition(x, y);
+      ring.position.set(world.x, world.y + 0.04, world.z);
+    }
+
+    for (const particle of this.dust) {
+      const { gridX, gridZ, heightOffset } = particle.sprite.userData;
+      if (Number.isFinite(gridX) && Number.isFinite(gridZ)) {
+        particle.sprite.position.y =
+          this._heightAt(gridX, gridZ) + heightOffset;
+      }
+    }
   }
 
   dispose() {

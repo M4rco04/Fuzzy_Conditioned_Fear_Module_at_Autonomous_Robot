@@ -38,6 +38,18 @@ def visualize_map(argv=None):
     )
     parser.add_argument("--width", type=int, default=50)
     parser.add_argument("--height", type=int, default=50)
+    parser.add_argument(
+        "--gorges",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Enable procedural gorge and canyon generation.",
+    )
+    parser.add_argument(
+        "--gorge-extent",
+        choices=("full", "partial"),
+        default="full",
+        help="Procedural gorge extent: full trunk or partial trunk.",
+    )
     args = parser.parse_args(argv)
     width, height = args.width, args.height
 
@@ -50,6 +62,8 @@ def visualize_map(argv=None):
         num_rovers=0,
         map_source=args.map_source,
         seed=args.seed,
+        procedural_gorges_enabled=args.gorges,
+        procedural_gorge_extent=args.gorge_extent,
     )
     print("Wycinek mapy:", model.map_info)
     web_server = WebServer(
@@ -59,6 +73,8 @@ def visualize_map(argv=None):
         num_rovers=0,
         seed=args.seed,
         map_source=args.map_source,
+        gorges_enabled=args.gorges,
+        gorge_extent=args.gorge_extent,
     )
     threading.Thread(target=web_server.serve_forever, daemon=True).start()
     viewer_url = f"http://127.0.0.1:{web_server.port}/?map_only=1"
@@ -90,8 +106,12 @@ def visualize_map(argv=None):
                 # Pobieramy konkretną wartość kąta nachylenia heksagonu
                 slope_data[y, x] = terrain.slope
 
-                # Rysowanie map (1 wiersz, 2 kolumny)
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15, 7))
+                # Rysowanie map
+    has_gorges = args.gorges and args.map_source == "procedural"
+    if has_gorges:
+        fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(21, 7))
+    else:
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15, 7))
 
     # ==========================================
     # PANEL 1: KATEGORIE TERENU (Lewa strona)
@@ -120,6 +140,31 @@ def visualize_map(argv=None):
     # Dodatkowe: rysujemy linie konturowe dla krytycznych nachyleń (np. 15, 30 i 45 stopni)
     contours = ax2.contour(slope_data, levels=[15, 30, 45], colors="white", alpha=0.6)
     ax2.clabel(contours, inline=True, fontsize=10, fmt="%d°")
+
+    if has_gorges:
+        elevation_m = np.zeros((height, width))
+        role_data = np.zeros((height, width), dtype=int)
+        procedural = getattr(model, "_procedural_generator", None)
+        layout = getattr(procedural, "gorge_layout", None) if procedural else None
+        for x in range(width):
+            for y in range(height):
+                elevation_m[y, x] = (
+                    getattr(model.terrain_at((x, y)), "elevation", 0.0)
+                    * 10.0
+                )
+                if layout is not None:
+                    role_data[y, x] = int(layout.role[x, y])
+        im3 = ax3.imshow(elevation_m, origin="lower", cmap="terrain")
+        ax3.set_title("Wysokość kanionu [m]")
+        ax3.set_xlabel("Oś X")
+        ax3.set_ylabel("Oś Y")
+        fig.colorbar(im3, ax=ax3, fraction=0.046, pad=0.04).set_label(
+            "Wysokość [m]",
+            rotation=270,
+            labelpad=15,
+        )
+        ax3.contour(elevation_m, colors="white", linewidths=0.35, alpha=0.55)
+        ax3.contour(role_data, levels=[1.5, 2.5, 3.5], colors=["#ff6666", "#4d4d4d", "#d2b48c"], linewidths=1.0)
 
     # Kosmetyka okna
     plt.tight_layout()

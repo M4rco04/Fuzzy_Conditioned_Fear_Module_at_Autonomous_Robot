@@ -1,5 +1,6 @@
 import math
 import random
+from collections import deque
 
 import numpy as np
 
@@ -49,6 +50,15 @@ except ImportError:
                 frequency *= 2.0
             return value / amplitude_sum
 
+from src.environment.gorge_heights import compose_gorge_heights
+from src.environment.gorges import (
+    ELEVATION_UNIT_M,
+    GorgeParams,
+    build_gorge_layout,
+)
+from src.environment.gorges import (
+    neighbours as gorges_neighbours,
+)
 from src.environment.terrain import (
     Boulders,
     DeepShadow,
@@ -76,6 +86,28 @@ class MarsMapGenerator:
         sharp_rock_density=0.10,
         topographic_variation=1.0,
         slope_intensity=0.75,
+        cell_m=50.0,
+        gorges_enabled=False,
+        gorge_extent="full",
+        gorge_length_fraction=0.6,
+        gorge_trunk_count=1,
+        gorge_meander=0.5,
+        gorge_branch_probability=0.5,
+        gorge_max_branch_depth=2,
+        gorge_trunk_width=3,
+        gorge_branch_width=2,
+        gorge_wall_thickness=1,
+        gorge_wall_slope_deg=36.0,
+        gorge_depth_m=None,
+        gorge_depth_variation=0.10,
+        gorge_ramp_spacing=14,
+        gorge_ramp_width=2,
+        gorge_ramp_max_slope_deg=14.0,
+        gorge_ramp_geometry="gradual",
+        gorge_min_separation=3,
+        gorge_max_area_fraction=0.35,
+        gorge_floor_sand_bias=1.5,
+        gorge_floor_boulder_bias=1.3,
     ):
         if width <= 0 or height <= 0:
             raise ValueError("Generator dimensions must be positive")
@@ -106,6 +138,57 @@ class MarsMapGenerator:
         self.topographic_variation = float(topographic_variation)
         self.slope_intensity = float(slope_intensity)
         self.rng = random.Random(self.seed)
+        self.cell_m = float(cell_m)
+        self.gorges_enabled = bool(gorges_enabled)
+        self.gorge_extent = str(gorge_extent)
+        self.gorge_length_fraction = float(gorge_length_fraction)
+        self.gorge_trunk_count = int(gorge_trunk_count)
+        self.gorge_meander = float(gorge_meander)
+        self.gorge_branch_probability = float(gorge_branch_probability)
+        self.gorge_max_branch_depth = int(gorge_max_branch_depth)
+        self.gorge_trunk_width = int(gorge_trunk_width)
+        self.gorge_branch_width = int(gorge_branch_width)
+        self.gorge_wall_thickness = int(gorge_wall_thickness)
+        self.gorge_wall_slope_deg = float(gorge_wall_slope_deg)
+        self.gorge_depth_m = None if gorge_depth_m is None else float(gorge_depth_m)
+        self.gorge_depth_variation = float(gorge_depth_variation)
+        self.gorge_ramp_spacing = int(gorge_ramp_spacing)
+        self.gorge_ramp_width = int(gorge_ramp_width)
+        self.gorge_ramp_max_slope_deg = float(gorge_ramp_max_slope_deg)
+        self.gorge_ramp_geometry = str(gorge_ramp_geometry)
+        self.gorge_min_separation = int(gorge_min_separation)
+        self.gorge_max_area_fraction = float(gorge_max_area_fraction)
+        self.gorge_floor_sand_bias = float(gorge_floor_sand_bias)
+        self.gorge_floor_boulder_bias = float(gorge_floor_boulder_bias)
+        self.gorge_delta_m = np.zeros((self.width, self.height), dtype=float)
+        self.gorge_report = {
+            "enabled": self.gorges_enabled,
+            "role_counts": {"plateau": self.width * self.height, "wall": 0, "floor": 0, "ramp": 0},
+        }
+
+        if self.gorges_enabled:
+            if self.width < 16 or self.height < 16:
+                raise ValueError("Gorge generation requires a map at least 16x16 cells")
+            if gorge_extent not in ("full", "partial"):
+                raise ValueError("gorge_extent must be 'full' or 'partial'")
+            if not 0.0 <= gorge_meander <= 1.0:
+                raise ValueError("gorge_meander must be in [0, 1]")
+            if not 0.0 <= gorge_branch_probability <= 1.0:
+                raise ValueError("gorge_branch_probability must be in [0, 1]")
+            if not 2 <= gorge_trunk_width <= 5:
+                raise ValueError("gorge_trunk_width must be in [2, 5]")
+            if not 1 <= gorge_branch_width <= 3:
+                raise ValueError("gorge_branch_width must be in [1, 3]")
+            if not 1 <= gorge_wall_thickness <= 3:
+                raise ValueError("gorge_wall_thickness must be in [1, 3]")
+            if not 30.0 <= gorge_wall_slope_deg <= 42.0:
+                raise ValueError("gorge_wall_slope_deg must be in [30, 42]")
+            if gorge_depth_m is not None and gorge_depth_m < 20.0:
+                raise ValueError("gorge_depth_m must be >= 20")
+            if not 0.0 <= gorge_ramp_max_slope_deg <= 18.0:
+                raise ValueError("gorge_ramp_max_slope_deg must be in [0, 18]")
+            if gorge_ramp_geometry not in ("gradual", "compact"):
+                raise ValueError("gorge_ramp_geometry must be 'gradual' or 'compact'")
 
         self.broad_noise = PerlinNoise(octaves=3, seed=self.seed)
         self.detail_noise = PerlinNoise(octaves=7, seed=self.seed + 101)
@@ -114,6 +197,9 @@ class MarsMapGenerator:
         self.dune_noise = PerlinNoise(octaves=5, seed=self.seed + 404)
         self.rock_noise = PerlinNoise(octaves=8, seed=self.seed + 505)
         self.dust_noise = PerlinNoise(octaves=4, seed=self.seed + 606)
+        if self.gorges_enabled:
+            self.gorge_rng = random.Random(self.seed + 707)
+            self.gorge_noise = PerlinNoise(octaves=3, seed=self.seed + 808)
 
     def _neighbours(self, x, y):
         offsets = (
@@ -188,6 +274,7 @@ class MarsMapGenerator:
 
         elevation -= float(np.mean(elevation))
         elevation = np.clip(elevation, -1.5, 1.5)
+        self.base_elevation = np.array(elevation, copy=True, dtype=np.float64)
 
         crater_field = np.clip(crater_field, 0.0, 1.0)
         ridge_field = np.clip(ridge_field, 0.0, 1.0)
@@ -214,6 +301,89 @@ class MarsMapGenerator:
                     42.0,
                     (base_slope + structure_slope) * self.slope_intensity,
                 )
+
+        if self.gorges_enabled:
+            scaled_width = min(
+                self.gorge_trunk_width,
+                max(2, min(5, round(self.gorge_trunk_width * min(self.width, self.height) / 30))),
+            )
+            scaled_branch_width = min(
+                self.gorge_branch_width,
+                max(1, min(3, round(self.gorge_branch_width * min(self.width, self.height) / 30))),
+            )
+            scaled_wall_thickness = self.gorge_wall_thickness
+            if min(self.width, self.height) >= 16:
+                scaled_spacing = max(
+                    1,
+                    round(self.gorge_ramp_spacing * min(self.width, self.height) / 50),
+                )
+            else:
+                scaled_spacing = self.gorge_ramp_spacing
+
+            derived_depth = (
+                (scaled_wall_thickness + 1)
+                * self.cell_m
+                * math.tan(math.radians(self.gorge_wall_slope_deg))
+            )
+            depth_m = derived_depth if self.gorge_depth_m is None else float(self.gorge_depth_m)
+            if depth_m > derived_depth:
+                while (
+                    (scaled_wall_thickness + 1)
+                    * self.cell_m
+                    * math.tan(math.radians(self.gorge_wall_slope_deg))
+                    < depth_m
+                    and scaled_wall_thickness < 3
+                ):
+                    scaled_wall_thickness += 1
+                derived_depth = (
+                    (scaled_wall_thickness + 1)
+                    * self.cell_m
+                    * math.tan(math.radians(self.gorge_wall_slope_deg))
+                )
+
+            params = GorgeParams(
+                extent=self.gorge_extent,
+                length_fraction=self.gorge_length_fraction,
+                trunk_count=self.gorge_trunk_count,
+                meander=self.gorge_meander,
+                branch_probability=self.gorge_branch_probability,
+                max_branch_depth=self.gorge_max_branch_depth,
+                trunk_width=scaled_width,
+                branch_width=scaled_branch_width,
+                wall_thickness=scaled_wall_thickness,
+                min_separation=self.gorge_min_separation,
+                max_area_fraction=self.gorge_max_area_fraction,
+                ramp_spacing=scaled_spacing,
+                ramp_width=self.gorge_ramp_width,
+                ramp_geometry=self.gorge_ramp_geometry,
+            )
+            if not hasattr(self, "gorge_layout") or self.gorge_layout is None:
+                self.gorge_layout = build_gorge_layout(
+                    self.width,
+                    self.height,
+                    params,
+                    self.gorge_rng,
+                    gorges_neighbours,
+                    self.gorge_noise,
+                    d=self.cell_m,
+                )
+
+            layout = self.gorge_layout
+            self._base_slope = np.array(raw_slope, copy=True)
+            final_height_m, raw_slope = compose_gorge_heights(
+                self,
+                layout,
+                self.base_elevation,
+                depth_m,
+                scaled_wall_thickness,
+            )
+            self.final_height_m = np.array(final_height_m, copy=True, dtype=np.float64)
+            self.gorge_delta_m = self.final_height_m - (
+                self.base_elevation * ELEVATION_UNIT_M
+            )
+            self.gorge_report = layout.report
+            elevation = self.final_height_m / ELEVATION_UNIT_M
+            return elevation, raw_slope
 
         return elevation, raw_slope
 
@@ -334,6 +504,34 @@ class MarsMapGenerator:
                     queue.append((nx, ny))
         return False
 
+    def _gorge_crossing_path(self, roles, horizontal=True):
+        if horizontal:
+            starts = [(0, y) for y in range(self.height) if roles[0, y] != 1]
+            goals = {(self.width - 1, y) for y in range(self.height)}
+        else:
+            starts = [(x, 0) for x in range(self.width) if roles[x, 0] != 1]
+            goals = {(x, self.height - 1) for x in range(self.width)}
+        queue = deque(starts)
+        parent = {position: None for position in starts}
+        endpoint = None
+        while queue:
+            position = queue.popleft()
+            if position in goals:
+                endpoint = position
+                break
+            for neighbor in self._neighbours(*position):
+                if roles[neighbor] == 1 or neighbor in parent:
+                    continue
+                parent[neighbor] = position
+                queue.append(neighbor)
+        if endpoint is None:
+            return None
+        path = []
+        while endpoint is not None:
+            path.append(endpoint)
+            endpoint = parent[endpoint]
+        return list(reversed(path))
+
     def _ensure_crossings(self, blocked):
         paths = (
             [
@@ -407,10 +605,47 @@ class MarsMapGenerator:
                 dust_field[x, y] = self.dust_noise([wx * 1.5, wy * 1.5])
 
         terrain_type = np.full((self.width, self.height), "SafeRegolith", dtype=object)
+        base_elevation = elevation_map
+        if self.gorges_enabled:
+            base_elevation = getattr(
+                self,
+                "base_elevation",
+                elevation_map,
+            )
+            if getattr(self, "gorge_layout", None) is None:
+                scaled_width = min(
+                    self.gorge_trunk_width,
+                    max(2, min(5, round(self.gorge_trunk_width * min(self.width, self.height) / 30))),
+                )
+                params = GorgeParams(
+                    extent=self.gorge_extent,
+                    length_fraction=self.gorge_length_fraction,
+                    trunk_count=self.gorge_trunk_count,
+                    meander=self.gorge_meander,
+                    branch_probability=self.gorge_branch_probability,
+                    max_branch_depth=self.gorge_max_branch_depth,
+                    trunk_width=scaled_width,
+                    branch_width=self.gorge_branch_width,
+                    wall_thickness=self.gorge_wall_thickness,
+                    min_separation=self.gorge_min_separation,
+                    max_area_fraction=self.gorge_max_area_fraction,
+                    ramp_spacing=self.gorge_ramp_spacing,
+                    ramp_width=self.gorge_ramp_width,
+                    ramp_geometry=self.gorge_ramp_geometry,
+                )
+                self.gorge_layout = build_gorge_layout(
+                    self.width,
+                    self.height,
+                    params,
+                    self.gorge_rng,
+                    gorges_neighbours,
+                    self.gorge_noise,
+                    d=self.cell_m,
+                )
 
         for x in range(self.width):
             for y in range(self.height):
-                z = elevation_map[x, y]
+                z = base_elevation[x, y]
                 slope = slope_map[x, y]
                 if safe[x, y]:
                     terrain_type[x, y] = "SafeRegolith"
@@ -498,7 +733,7 @@ class MarsMapGenerator:
             for y in range(1, self.height):
                 if (
                     terrain_type[x, y] == "SteepSlope"
-                    and elevation_map[x, y - 1] < elevation_map[x, y] - 0.05
+                    and base_elevation[x, y - 1] < base_elevation[x, y] - 0.05
                     and self.rng.random() < 0.45
                 ):
                     terrain_type[x, y - 1] = "DeepShadow"
@@ -512,6 +747,184 @@ class MarsMapGenerator:
                     and dust_field[x, y] > 0.32
                 ):
                     terrain_type[x, y] = "DustStorm"
+
+        repairs = 0
+        if self.gorges_enabled:
+            layout = self.gorge_layout
+            floor_positions = {
+                (x, y)
+                for x in range(self.width)
+                for y in range(self.height)
+                if layout.role[x, y] == 2
+            }
+            wall_positions = {
+                (x, y)
+                for x in range(self.width)
+                for y in range(self.height)
+                if layout.role[x, y] == 1
+            }
+            ramp_positions = {
+                (x, y)
+                for x in range(self.width)
+                for y in range(self.height)
+                if layout.role[x, y] == 3
+            }
+
+            for x, y in wall_positions:
+                terrain_type[x, y] = "SteepSlope"
+            for x, y in ramp_positions:
+                terrain_type[x, y] = "SafeRegolith"
+
+            for x, y in floor_positions:
+                adjacent_wall = any(
+                    layout.role[nx, ny] == 1
+                    for nx, ny in self._neighbours(x, y)
+                )
+                if terrain_type[x, y] == "SteepSlope":
+                    terrain_type[x, y] = (
+                        "LooseSand" if self.gorge_rng.random() < 0.35
+                        else "Ventifacts"
+                    )
+                wx = x / max(1, self.width - 1)
+                wy = y / max(1, self.height - 1)
+                sand = 0.5 * (self.dune_noise([wx * 3.0, wy * 7.0]) + 1.0)
+                if sand > 0.58 and self.gorge_rng.random() < min(
+                    0.95,
+                    0.35 * self.gorge_floor_sand_bias,
+                ):
+                    terrain_type[x, y] = "LooseSand"
+                if (
+                    adjacent_wall
+                    and self.gorge_rng.random() < min(
+                        0.95,
+                        0.30 * self.gorge_floor_boulder_bias,
+                    )
+                ):
+                    terrain_type[x, y] = "Boulders"
+                if (
+                    adjacent_wall
+                    and self.gorge_rng.random() < 0.45
+                    and terrain_type[x, y] not in ("Boulders",)
+                ):
+                    terrain_type[x, y] = "DeepShadow"
+
+            # Ramp aprons stay traversable.
+            for x, y in ramp_positions:
+                for nx, ny in self._neighbours(x, y):
+                    if (
+                        layout.role[nx, ny] in (0, 2)
+                        and terrain_type[nx, ny] in ("Boulders", "SteepSlope")
+                    ):
+                        terrain_type[nx, ny] = (
+                            "LooseSand"
+                            if self.gorge_rng.random() < 0.35
+                            else "Ventifacts"
+                        )
+                        repairs += 1
+
+            # Convert blocked cells on the floor network using deterministic 0-1 BFS.
+            floor_targets = sorted(floor_positions)
+            if floor_targets:
+                start = floor_targets[0]
+                distance = {start: 0}
+                queue = deque([start])
+                while queue:
+                    position = queue.popleft()
+                    if position not in floor_positions:
+                        continue
+                    for neighbor in self._neighbours(*position):
+                        if neighbor not in floor_positions:
+                            continue
+                        cost = (
+                            1
+                            if terrain_type[neighbor] in ("Boulders", "SteepSlope")
+                            else 0
+                        )
+                        candidate = distance[position] + cost
+                        if candidate < distance.get(neighbor, 10**9):
+                            distance[neighbor] = candidate
+                            if cost:
+                                queue.appendleft(neighbor)
+                            else:
+                                queue.append(neighbor)
+                for position in floor_targets:
+                    if position not in distance or terrain_type[position] in ("Boulders", "SteepSlope"):
+                        terrain_type[position] = (
+                            "LooseSand"
+                            if self.gorge_rng.random() < 0.35
+                            else "Ventifacts"
+                        )
+                        repairs += 1
+
+            # Ensure ramp cells are traversable.
+            for x, y in ramp_positions:
+                if terrain_type[x, y] in ("Boulders", "SteepSlope"):
+                    terrain_type[x, y] = "SafeRegolith"
+                    repairs += 1
+
+            blocked = np.array([
+                [
+                    terrain_type[x, y] in ("Boulders", "SteepSlope")
+                    for y in range(self.height)
+                ]
+                for x in range(self.width)
+            ], dtype=bool)
+            for horizontal in (True, False):
+                if self._can_cross(blocked, horizontal):
+                    continue
+                path = self._gorge_crossing_path(layout.role, horizontal)
+                if path is None:
+                    continue
+                for x, y in path:
+                    if terrain_type[x, y] in ("Boulders", "SteepSlope"):
+                        terrain_type[x, y] = "Ventifacts"
+                        blocked[x, y] = False
+                        repairs += 1
+
+            floor_reachable = 0
+            floor_total = len(floor_positions)
+            if floor_total:
+                blocked_mask = {
+                    (x, y)
+                    for x in range(self.width)
+                    for y in range(self.height)
+                    if terrain_type[x, y] in ("Boulders", "SteepSlope")
+                }
+                seen = set(floor_positions)
+                queue = deque(sorted(floor_positions))
+                while queue:
+                    position = queue.popleft()
+                    if position in floor_positions:
+                        floor_reachable += 1
+                    for neighbor in self._neighbours(*position):
+                        if neighbor not in blocked_mask and neighbor not in seen:
+                            seen.add(neighbor)
+                            queue.append(neighbor)
+
+            pass_a = all(
+                position in seen
+                for position in floor_positions
+            ) if floor_positions else True
+            pass_b = all(
+                terrain_type[x, y] not in ("Boulders", "SteepSlope")
+                for x, y in ramp_positions
+            )
+            pass_c = bool(ramp_positions)
+            report = getattr(self.gorge_layout, "report", {})
+            report.update({
+                "repairs": int(repairs),
+                "checks": {
+                    "a_floor_component": bool(pass_a),
+                    "b_ramps_traversable": bool(pass_b),
+                    "c_plateau_ramps": bool(pass_c),
+                    "d_horizontal": bool(self._can_cross(blocked, True)),
+                    "d_vertical": bool(self._can_cross(blocked, False)),
+                },
+                "region_reachable_floor_fraction": (
+                    floor_reachable / floor_total if floor_total else 1.0
+                ),
+            })
+            self.gorge_report = report
 
         terrain_agents = []
         uid_counter = 10000

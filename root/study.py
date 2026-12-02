@@ -367,10 +367,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-steps", type=int, default=500)
     parser.add_argument("--map", dest="map_source", default=SimulationConfig().map_source,
                         choices=MAP_SOURCES,
-                        help="Terrain: mars (Jezero crater) or atacama (Atacama Desert). "
-                        "The seed picks the part of the map.")
+                        help="Terrain: mars (Jezero crater), atacama (Atacama Desert), "
+                        "or procedural. The seed picks a real-map window or generates "
+                        "procedural terrain.")
     parser.add_argument("--cell-m", type=float, default=None,
                         help="Size of one hex cell in metres (default: 50 mars, 20 atacama).")
+    parser.add_argument("--gorges", action=argparse.BooleanOptionalAction, default=False,
+                        help="Enable procedural gorge and canyon generation.")
+    parser.add_argument("--gorge-extent", choices=("full", "partial"), default="full",
+                        help="Procedural gorge extent: full trunk or partial trunk.")
     parser.add_argument("--output", type=Path, default=Path("results") / "study")
     parser.add_argument("--report-only", action="store_true",
                         help="Rebuild tables, figures and the report from the saved episodes.csv (no simulations).")
@@ -393,6 +398,8 @@ def main(argv: list[str] | None = None) -> int:
             exploration_budget=args.max_steps,
             map_source=args.map_source,
             cell_m=args.cell_m,
+            procedural_gorges_enabled=args.gorges,
+            procedural_gorge_extent=args.gorge_extent,
         )
         tasks = build_tasks(args, base)
         print(f"Running {len(tasks)} simulations on held-out seeds {args.base_seed}+ ...")

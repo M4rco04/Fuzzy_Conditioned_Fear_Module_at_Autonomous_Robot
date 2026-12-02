@@ -9,6 +9,12 @@ import { TerrainRenderer } from "../terrain/TerrainRenderer.js";
 import { TerrainTooltip } from "../ui/TerrainTooltip.js";
 import { RoverTooltip } from "../ui/RoverTooltip.js";
 import { RoverLayer } from "../rover/RoverLayer.js";
+import {
+  depthDarkeningFor,
+  lightDebugModeFor,
+  sceneLightingPlan,
+} from "../terrain/GorgeLighting.js";
+import { displayHeightM, reliefBoostForTerrain } from "../terrain/ReliefBoost.js";
 
 export class TerrainScene {
   /**
@@ -18,6 +24,29 @@ export class TerrainScene {
   constructor(container, terrain) {
     this.container = container;
     this.terrain = terrain;
+    this.isGorge = Array.isArray(terrain.gorge_role);
+    this.lightDebugMode = lightDebugModeFor(
+      this.isGorge,
+      window.location.search,
+    );
+    this.reliefSettings = this.isGorge
+      ? reliefBoostForTerrain(terrain, window.location.search)
+      : null;
+    this.depthDarkening = this.isGorge
+      ? depthDarkeningFor(window.location.search)
+      : null;
+    this.displayHeightMaxM = this.isGorge
+      ? Math.max(...terrain.cells.map((cell) => displayHeightM(
+        Number(cell.height_m),
+        this.reliefSettings.lowestPlateauHeightM,
+        this.reliefSettings.boostFactor,
+      )))
+      : null;
+    if (this.isGorge) {
+      console.info(
+        `[gorge-viewer] plateau relief boost K=${this.reliefSettings.boostFactor.toFixed(3)}`,
+      );
+    }
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x090b10);
     this.camera = new THREE.PerspectiveCamera(
@@ -32,6 +61,18 @@ export class TerrainScene {
       terrain.height * 0.8,
     );
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    const lighting = sceneLightingPlan(this.isGorge, {
+      debugMode: this.lightDebugMode,
+    });
+    this.renderer.shadowMap.enabled = lighting.shadowMapEnabled;
+    if (lighting.shadowMapType) {
+      this.renderer.shadowMap.type = THREE[lighting.shadowMapType];
+    }
+    if (this.isGorge) {
+      this.scene.fog = null;
+      this.renderer.toneMapping = THREE.NoToneMapping;
+      this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    }
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     container.appendChild(this.renderer.domElement);
@@ -44,6 +85,8 @@ export class TerrainScene {
     this.initialCameraPosition = this.camera.position.clone();
     this.roverLayer = null;
     this.terrainRenderer = null;
+    this.gorgeOverlay = false;
+    this.exaggeration = 1;
   }
 
   /**
@@ -58,6 +101,7 @@ export class TerrainScene {
     this.controls.minDistance = 3;
     this.controls.maxDistance =
       Math.max(this.terrain.width, this.terrain.height) * 3;
+    this._fitGorgeCamera();
     this.controls.update();
     this.controls.addEventListener("start", () => {
       this.userOrbiting = true;
@@ -68,18 +112,73 @@ export class TerrainScene {
         const followed = this.roverLayer?.focusPosition(this.followRoverId);
         if (followed) {
           this.followOffset = this.camera.position.clone().sub(followed);
+          if (Array.isArray(this.terrain.gorge_role)) {
+            this.followOffset.y = Math.max(1, this.followOffset.y);
+          }
         }
       }
     });
 
-    this.scene.add(new THREE.HemisphereLight(0xffe0bf, 0x202735, 2));
-    const sun = new THREE.DirectionalLight(0xffffff, 3);
-    sun.position.set(10, 20, 10);
-    this.scene.add(sun);
+    const lighting = sceneLightingPlan(this.isGorge, {
+      debugMode: this.lightDebugMode,
+    });
+    for (const spec of lighting.lights) {
+      if (spec.type === "ambient") {
+        const light = new THREE.AmbientLight(spec.color, spec.intensity);
+        if (Number.isInteger(spec.layer)) {
+          light.layers.set(spec.layer);
+        }
+        this.scene.add(light);
+      } else if (spec.type === "hemisphere") {
+        this.scene.add(
+          new THREE.HemisphereLight(
+            spec.skyColor,
+            spec.groundColor,
+            spec.intensity,
+          ),
+        );
+      } else if (spec.type === "directional") {
+        const light = new THREE.DirectionalLight(spec.color, spec.intensity);
+        light.position.set(...spec.position);
+        light.castShadow = spec.castShadow;
+        if (spec.shadow) {
+          const extent = Math.max(this.terrain.width, this.terrain.height);
+          light.shadow.mapSize.set(spec.shadow.mapSize, spec.shadow.mapSize);
+          light.shadow.camera.left = -extent;
+          light.shadow.camera.right = extent;
+          light.shadow.camera.top = extent;
+          light.shadow.camera.bottom = -extent;
+          light.shadow.camera.near = spec.shadow.near;
+          light.shadow.camera.far = spec.shadow.far;
+          light.shadow.bias = spec.shadow.bias;
+          light.shadow.normalBias = spec.shadow.normalBias;
+        }
+        this.scene.add(light);
+      }
+    }
 
     this.assets = await new TerrainAssetLoader().load();
-    this.terrainRenderer = new TerrainRenderer(this.assets);
+    if (this.isGorge) {
+      const textures = new Set([
+        ...Object.values(this.assets.cubeTextures),
+        this.assets.safeRegolith,
+        this.assets.dustStorm,
+      ]);
+      for (const texture of textures) {
+        if (texture) {
+          texture.colorSpace = THREE.SRGBColorSpace;
+          texture.needsUpdate = true;
+        }
+      }
+    }
+    this.terrainRenderer = new TerrainRenderer(this.assets, {
+      lightDebugMode: this.lightDebugMode,
+      relief: this.reliefSettings,
+      depthDarkening: this.depthDarkening,
+    });
     this.scene.add(this.terrainRenderer.create(this.terrain));
+    this._addGorgeControls();
+    this._addLightingDebugLabel();
     this.scene.add(
       new TerrainGrid(this.assets).createHelper(
         this.terrain.width,
@@ -207,6 +306,76 @@ export class TerrainScene {
     this.followOffset = null;
     this.focusTarget = new THREE.Vector3(0, 0, 0);
     this.focusCamera = this.initialCameraPosition.clone();
+  }
+
+  _addGorgeControls() {
+    if (!Array.isArray(this.terrain.gorge_role)) {
+      return;
+    }
+    const panel = document.createElement("div");
+    panel.className = "gorge-controls";
+    panel.innerHTML = `
+      <label><input type="checkbox" id="gorge-overlay"> Gorges</label>
+      <label>Vertical exaggeration
+        <input type="range" id="gorge-exaggeration" min="1" max="3" step="0.1" value="1">
+        <span id="gorge-exaggeration-value">1x</span>
+      </label>
+    `;
+    document.body.appendChild(panel);
+    const overlay = panel.querySelector("#gorge-overlay");
+    const slider = panel.querySelector("#gorge-exaggeration");
+    const value = panel.querySelector("#gorge-exaggeration-value");
+    overlay.addEventListener("change", () => {
+      this.gorgeOverlay = overlay.checked;
+      this.terrainRenderer.setGorgeOverlay(this.gorgeOverlay);
+    });
+    slider.addEventListener("input", () => {
+      this.exaggeration = Number(slider.value);
+      value.textContent = `${this.exaggeration.toFixed(1)}x`;
+      this.terrainRenderer.setExaggeration(this.exaggeration);
+      this.roverLayer?.refreshSurfacePositions();
+    });
+  }
+
+  _addLightingDebugLabel() {
+    if (!this.lightDebugMode) {
+      return;
+    }
+    const label = document.createElement("div");
+    label.className = "light-debug-label";
+    label.textContent =
+      `Lighting debug: ${this.lightDebugMode}; relief K=${this.reliefSettings.boostFactor.toFixed(2)}`;
+    this.container.appendChild(label);
+  }
+
+  _fitGorgeCamera() {
+    if (!Array.isArray(this.terrain.gorge_role)) {
+      return;
+    }
+    const metresPerUnit = Number(this.terrain.view_metres_per_unit) || 20;
+    const maxHeight = this.displayHeightMaxM
+      / metresPerUnit
+      * this.exaggeration;
+    const targetY = maxHeight / 2;
+    const radius = Math.hypot(
+      this.terrain.width / 2,
+      this.terrain.height / 2,
+      maxHeight / 2,
+    );
+    const distance = radius / Math.sin(THREE.MathUtils.degToRad(this.camera.fov / 2)) * 1.15;
+    const direction = new THREE.Vector3(1, 1, 1).normalize();
+    this.camera.position
+      .set(0, targetY, 0)
+      .addScaledVector(direction, distance);
+    this.camera.near = Math.max(0.01, distance / 10000);
+    this.camera.far = Math.max(1000, distance * 4 + maxHeight);
+    this.camera.updateProjectionMatrix();
+    this.controls.target.set(0, targetY, 0);
+    this.controls.maxDistance = Math.max(
+      Math.max(this.terrain.width, this.terrain.height) * 3,
+      distance * 3,
+    );
+    this.initialCameraPosition = this.camera.position.clone();
   }
 
   /**

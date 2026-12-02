@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+import mimetypes
 from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from config.config import SimulationConfig
 from server.simulation_runtime import SimulationRuntime
@@ -18,29 +19,58 @@ WEBSITE_ROOT = Path(__file__).parent
 STATIC_FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
-    "/js/main.js": ("js/main.js", "text/javascript; charset=utf-8"),
-    "/js/core/CellRandom.js": ("js/core/CellRandom.js", "text/javascript; charset=utf-8"),
-    "/js/assets/TerrainAssetLoader.js": ("js/assets/TerrainAssetLoader.js", "text/javascript; charset=utf-8"),
-    "/js/terrain/TerrainMaterial.js": ("js/terrain/TerrainMaterial.js", "text/javascript; charset=utf-8"),
-    "/js/terrain/DustStormEffect.js": ("js/terrain/DustStormEffect.js", "text/javascript; charset=utf-8"),
-    "/js/terrain/RockCluster.js": ("js/terrain/RockCluster.js", "text/javascript; charset=utf-8"),
-    "/js/terrain/TerrainGrid.js": ("js/terrain/TerrainGrid.js", "text/javascript; charset=utf-8"),
-    "/js/terrain/TerrainRenderer.js": ("js/terrain/TerrainRenderer.js", "text/javascript; charset=utf-8"),
-    "/js/scene/TerrainScene.js": ("js/scene/TerrainScene.js", "text/javascript; charset=utf-8"),
-    "/js/ui/TerrainTooltip.js": ("js/ui/TerrainTooltip.js", "text/javascript; charset=utf-8"),
-    "/js/ui/RoverTooltip.js": ("js/ui/RoverTooltip.js", "text/javascript; charset=utf-8"),
-    "/js/rover/RoverModel.js": ("js/rover/RoverModel.js", "text/javascript; charset=utf-8"),
-    "/js/rover/RoverLayer.js": ("js/rover/RoverLayer.js", "text/javascript; charset=utf-8"),
-    "/js/simulation/SimulationClient.js": ("js/simulation/SimulationClient.js", "text/javascript; charset=utf-8"),
-    "/js/simulation/SimulationPanel.js": ("js/simulation/SimulationPanel.js", "text/javascript; charset=utf-8"),
-    "/textures/DeepShadow.png": ("textures/DeepShadow.png", "image/png"),
-    "/textures/DustStorm.png": ("textures/DustStorm.png", "image/png"),
-    "/textures/LooseSand.png": ("textures/LooseSand.png", "image/png"),
-    "/textures/SafeRegolith.png": ("textures/SafeRegolith.png", "image/png"),
-    "/textures/SteepSlope.png": ("textures/SteepSlope.png", "image/png"),
-    "/models/Boulder.glb": ("models/Boulder.glb", "model/gltf-binary"),
-    "/models/Ventifact.glb": ("models/Ventifact.glb", "model/gltf-binary"),
 }
+STATIC_DIRECTORIES = {"js", "textures", "models"}
+
+
+def _resolve_static_file(url_path: str) -> tuple[Path, str] | None:
+    """Resolve an allowed static URL without permitting traversal or symlink escapes."""
+    try:
+        decoded_path = unquote(url_path, errors="strict")
+    except UnicodeDecodeError:
+        return None
+
+    if "\\" in decoded_path or "\x00" in decoded_path or not decoded_path.startswith("/"):
+        return None
+
+    if decoded_path in STATIC_FILES:
+        relative_path, content_type = STATIC_FILES[decoded_path]
+        allowed_root = WEBSITE_ROOT
+    else:
+        parts = decoded_path[1:].split("/")
+        if (
+            not parts
+            or any(part in ("", ".", "..") or ":" in part for part in parts)
+            or parts[0] not in STATIC_DIRECTORIES
+        ):
+            return None
+        relative_path = str(Path(*parts))
+        allowed_root = WEBSITE_ROOT / parts[0]
+        content_type = ""
+
+    try:
+        website_root = WEBSITE_ROOT.resolve(strict=True)
+        allowed_root = allowed_root.resolve(strict=True)
+        allowed_root.relative_to(website_root)
+        file_path = (WEBSITE_ROOT / relative_path).resolve(strict=True)
+        file_path.relative_to(allowed_root)
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+    if not file_path.is_file():
+        return None
+
+    if not content_type:
+        if file_path.suffix.lower() == ".js":
+            content_type = "text/javascript; charset=utf-8"
+        elif file_path.suffix.lower() == ".glb":
+            content_type = "model/gltf-binary"
+        else:
+            guessed_type, _ = mimetypes.guess_type(str(file_path))
+            content_type = guessed_type or "application/octet-stream"
+            if content_type.startswith("text/"):
+                content_type += "; charset=utf-8"
+    return file_path, content_type
 
 
 def generate_terrain_grid(width: int, height: int) -> dict[str, Any]:
@@ -65,9 +95,9 @@ class TerrainRequestHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlparse(self.path).path
-        if path in STATIC_FILES:
-            relative_path, content_type = STATIC_FILES[path]
-            self._send_static_file(relative_path, content_type)
+        static_file = _resolve_static_file(path)
+        if static_file is not None:
+            self._send_static_file(*static_file)
         elif path == "/api/terrain":
             self._send_json(self.web_server.runtime.terrain_payload())
         elif path == "/api/simulation/state":
@@ -115,8 +145,7 @@ class TerrainRequestHandler(BaseHTTPRequestHandler):
             raise TypeError("JSON body must be an object")
         return parsed
 
-    def _send_static_file(self, relative_path: str, content_type: str) -> None:
-        file_path = WEBSITE_ROOT / relative_path
+    def _send_static_file(self, file_path: Path, content_type: str) -> None:
         try:
             body = file_path.read_bytes()
         except FileNotFoundError:
@@ -163,6 +192,8 @@ class WebServer:
         solar_charging: bool = True,
         map_source: str | None = None,
         cell_m: float | None = None,
+        gorges_enabled: bool = False,
+        gorge_extent: str = "full",
     ) -> None:
         if width <= 0 or height <= 0:
             raise ValueError("Terrain dimensions must be positive")
@@ -181,6 +212,8 @@ class WebServer:
             solar_charging=solar_charging,
             map_source=map_source or SimulationConfig().map_source,
             cell_m=cell_m,
+            procedural_gorges_enabled=gorges_enabled,
+            procedural_gorge_extent=gorge_extent,
         )
         config.validate()
         self.config = config
@@ -221,10 +254,23 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--max-steps", type=int, default=500)
     parser.add_argument("--map", dest="map_source", default=SimulationConfig().map_source,
                         choices=MAP_SOURCES,
-                        help="Terrain: mars (Jezero crater) or atacama (Atacama Desert). "
-                        "The seed picks the part of the map.")
+                        help="Terrain: mars (Jezero crater), atacama (Atacama Desert), "
+                        "or procedural. The seed picks a real-map window or generates "
+                        "procedural terrain.")
     parser.add_argument("--cell-m", type=float, default=None,
                         help="Size of one hex cell in metres (default: 50 mars, 20 atacama).")
+    parser.add_argument(
+        "--gorges",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Enable procedural gorge and canyon generation.",
+    )
+    parser.add_argument(
+        "--gorge-extent",
+        choices=("full", "partial"),
+        default="full",
+        help="Procedural gorge extent: full trunk or partial trunk.",
+    )
     parser.add_argument(
         "--charging",
         action=argparse.BooleanOptionalAction,
@@ -248,6 +294,8 @@ def main(argv: list[str] | None = None) -> None:
         solar_charging=args.charging,
         map_source=args.map_source,
         cell_m=args.cell_m,
+        gorges_enabled=args.gorges,
+        gorge_extent=args.gorge_extent,
     ).serve_forever()
 
 
