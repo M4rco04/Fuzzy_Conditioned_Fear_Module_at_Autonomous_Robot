@@ -121,6 +121,20 @@ Serves the terrain, animated rovers, telemetry and playback controls at
 uv run server --navigation-mode emotional --rovers 1 --map atacama --seed 7
 ```
 
+**Hazard scenarios (3D, display only).** The panel at the bottom left (also
+in `show_map`) plays scripted catastrophes with a separate scenario rover:
+a meteor shower, a dust storm with lightning, an edge collapse on the rim of a
+ravine with a fall into the gorge, and a rock avalanche in the ravine. The
+*Carve ravine* button cuts a meandering gorge into the terrain. The rover's
+reaction comes from the activity-automatization model of Bielecki (2014,
+`IEEE_odruch-1.pdf`): the *Control* list picks a cognitive-only rover, an
+unconditioned (designer-imprinted) reflex, or the adaptive mode, in which
+repeated activations of the cognitive module train a conditioned reflex.
+The reaction succeeds only if its latency fits the hazard's time window. The
+scenarios do not change the Python simulation. Code: `server/js/hazards/`;
+the scenario descriptions are in
+[`docs/scenariusze_odruchy.md`](docs/scenariusze_odruchy.md) (Polish).
+
 ### `uv run simulate` — one headless episode
 
 Prints the end state of every rover and writes `episode.json`.

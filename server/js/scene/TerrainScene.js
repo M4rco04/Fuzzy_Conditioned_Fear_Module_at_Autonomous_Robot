@@ -9,6 +9,7 @@ import { TerrainRenderer } from "../terrain/TerrainRenderer.js";
 import { TerrainTooltip } from "../ui/TerrainTooltip.js";
 import { RoverTooltip } from "../ui/RoverTooltip.js";
 import { RoverLayer } from "../rover/RoverLayer.js";
+import { HazardDirector } from "../hazards/HazardDirector.js";
 
 export class TerrainScene {
   /**
@@ -44,6 +45,10 @@ export class TerrainScene {
     this.initialCameraPosition = this.camera.position.clone();
     this.roverLayer = null;
     this.terrainRenderer = null;
+    this.hazards = null;
+    this.followObject = null;
+    this.shakeAmount = 0;
+    this._shakeOffset = new THREE.Vector3();
   }
 
   /**
@@ -72,10 +77,12 @@ export class TerrainScene {
       }
     });
 
-    this.scene.add(new THREE.HemisphereLight(0xffe0bf, 0x202735, 2));
+    this.hemiLight = new THREE.HemisphereLight(0xffe0bf, 0x202735, 2);
+    this.scene.add(this.hemiLight);
     const sun = new THREE.DirectionalLight(0xffffff, 3);
     sun.position.set(10, 20, 10);
     this.scene.add(sun);
+    this.sunLight = sun;
 
     this.assets = await new TerrainAssetLoader().load();
     this.terrainRenderer = new TerrainRenderer(this.assets);
@@ -93,6 +100,7 @@ export class TerrainScene {
       terrainRenderer: this.terrainRenderer,
       assets: this.assets,
     });
+    this.hazards = new HazardDirector(this);
     this.terrainTooltip = new TerrainTooltip(this.container);
     this.roverTooltip = new RoverTooltip(this.container);
 
@@ -136,7 +144,14 @@ export class TerrainScene {
     this.renderer.setAnimationLoop(() => {
       const delta = Math.min(this.clock.getDelta(), 0.1);
       this.roverLayer.update(delta);
-      if (this.followRoverId !== null) {
+      this.hazards?.update(delta);
+      if (this.followObject) {
+        const followed = this.followObject.getWorldPosition(new THREE.Vector3());
+        this.focusTarget = followed.clone();
+        if (this.followOffset && !this.userOrbiting) {
+          this.focusCamera = followed.clone().add(this.followOffset);
+        }
+      } else if (this.followRoverId !== null) {
         const followed = this.roverLayer.focusPosition(this.followRoverId);
         if (followed) {
           this.focusTarget = followed.clone();
@@ -152,6 +167,7 @@ export class TerrainScene {
         );
         if (
           this.followRoverId === null
+          && !this.followObject
           && this.controls.target.distanceTo(this.focusTarget) < 0.02
         ) {
           this.controls.target.copy(this.focusTarget);
@@ -165,6 +181,7 @@ export class TerrainScene {
         );
         if (
           this.followRoverId === null
+          && !this.followObject
           && this.camera.position.distanceTo(this.focusCamera) < 0.05
         ) {
           this.camera.position.copy(this.focusCamera);
@@ -172,7 +189,15 @@ export class TerrainScene {
         }
       }
       this.controls.update();
+      this.shakeAmount = Math.max(0, this.shakeAmount - delta * 0.6);
+      this._shakeOffset.set(
+        (Math.random() - 0.5) * this.shakeAmount,
+        (Math.random() - 0.5) * this.shakeAmount,
+        (Math.random() - 0.5) * this.shakeAmount,
+      );
+      this.camera.position.add(this._shakeOffset);
       this.renderer.render(this.scene, this.camera);
+      this.camera.position.sub(this._shakeOffset);
     });
   }
 
@@ -187,6 +212,7 @@ export class TerrainScene {
       return;
     }
     this.followRoverId = roverId;
+    this.followObject = null;
     this.userOrbiting = false;
     const offset = this.camera.position
       .clone()
@@ -204,9 +230,46 @@ export class TerrainScene {
    */
   resetView() {
     this.followRoverId = null;
+    this.followObject = null;
     this.followOffset = null;
     this.focusTarget = new THREE.Vector3(0, 0, 0);
     this.focusCamera = this.initialCameraPosition.clone();
+  }
+
+  /**
+   * Follows an arbitrary scene object (used by hazard scenarios).
+   *
+   * @param {THREE.Object3D} object Object to follow.
+   * @param {THREE.Vector3} [offset] Camera offset from the object.
+   */
+  followSceneObject(object, offset = new THREE.Vector3(5.5, 4.2, 6.5)) {
+    this.followRoverId = null;
+    this.followObject = object;
+    this.userOrbiting = false;
+    this.followOffset = offset.clone();
+  }
+
+  /**
+   * Moves the camera to look at a fixed point.
+   *
+   * @param {THREE.Vector3} point Look-at point.
+   * @param {THREE.Vector3} [offset] Camera offset from the point.
+   */
+  lookAtPoint(point, offset = new THREE.Vector3(8, 9, 11)) {
+    this.followRoverId = null;
+    this.followObject = null;
+    this.followOffset = null;
+    this.focusTarget = point.clone();
+    this.focusCamera = point.clone().add(offset);
+  }
+
+  /**
+   * Shakes the camera; the shake decays over time.
+   *
+   * @param {number} amount Shake amplitude in world units.
+   */
+  shake(amount) {
+    this.shakeAmount = Math.min(0.6, Math.max(this.shakeAmount, amount));
   }
 
   /**

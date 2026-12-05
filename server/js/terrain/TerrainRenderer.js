@@ -14,6 +14,32 @@ export class TerrainRenderer {
     this.rocks = new RockCluster(assets);
     this.cubes = [];
     this.cellHeights = new Map();
+    this.cubeByCell = new Map();
+    this.overlayByCell = new Map();
+  }
+
+  /**
+   * Changes the top height of a terrain cube (used by the ravine hazard).
+   *
+   * @param {number} x Grid x coordinate.
+   * @param {number} y Grid y coordinate.
+   * @param {number} height New cube top height in world units.
+   */
+  setHeight(x, y, height) {
+    const key = `${x},${y}`;
+    const cube = this.cubeByCell.get(key);
+    if (!cube) {
+      return;
+    }
+    const base = cube.userData.baseHeight;
+    const clamped = Math.max(0.02, height);
+    cube.scale.y = clamped / base;
+    cube.position.y = clamped / 2;
+    this.cellHeights.set(key, clamped);
+    const overlay = this.overlayByCell.get(key);
+    if (overlay) {
+      overlay.position.y = clamped;
+    }
   }
 
   /**
@@ -70,18 +96,22 @@ export class TerrainRenderer {
       const height = 0.15 + ((elevation - minimum) / range) * 2.5;
       this.cellHeights.set(`${cell.x},${cell.y}`, height);
       const cube = this.grid.createCube(cell, height);
+      cube.userData.baseHeight = height;
       group.add(cube);
       this.cubes.push(cube);
+      this.cubeByCell.set(`${cell.x},${cell.y}`, cube);
       if (cell.type === "DustStorm") {
         const effect = this.dustStorm.create();
         effect.position.copy(cube.position);
         effect.position.y += height / 2;
         group.add(effect);
+        this.overlayByCell.set(`${cell.x},${cell.y}`, effect);
       } else if (cell.type === "Boulders" || cell.type === "Ventifacts") {
         const cluster = this.rocks.create(cell);
         cluster.position.copy(cube.position);
         cluster.position.y += height / 2;
         group.add(cluster);
+        this.overlayByCell.set(`${cell.x},${cell.y}`, cluster);
       }
     }
     group.position.set(-(terrain.width - 1) / 2, 0, -(terrain.height - 1) / 2);
