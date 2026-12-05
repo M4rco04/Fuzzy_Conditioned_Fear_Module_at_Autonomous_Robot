@@ -3,6 +3,7 @@
  */
 import { TerrainScene } from "./scene/TerrainScene.js";
 import { SimulationClient } from "./simulation/SimulationClient.js";
+import { HazardPanel } from "./hazards/HazardPanel.js";
 
 const mapOnly = new URLSearchParams(window.location.search).get("map_only") === "1";
 if (mapOnly) {
@@ -37,6 +38,7 @@ class TerrainApplication {
       const scene = new TerrainScene(this.container, terrain);
       await scene.start();
       this.scene = scene;
+      this.hazardPanel = new HazardPanel(scene.hazards);
       if (mapOnly) {
         this.status.textContent = `${terrain.width} × ${terrain.height} grid · ${terrain.cells.length} cells`;
       } else {
