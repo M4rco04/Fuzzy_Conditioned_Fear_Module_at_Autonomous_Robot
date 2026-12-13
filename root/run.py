@@ -13,6 +13,7 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
+from config.cli import add_event_arguments, event_config_overrides
 from config.config import MAP_SOURCES, SimulationConfig
 from src.simulation.session import SimulationSession, snapshot_to_dict
 
@@ -50,6 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--cell-m", type=float, default=None,
                         help="Size of one hex cell in metres (default: 50 mars, 20 atacama).")
     parser.add_argument("--output", type=Path, default=None)
+    add_event_arguments(parser)
     return parser
 
 
@@ -73,6 +75,9 @@ def main(argv: list[str] | None = None) -> int:
         map_source=args.map_source or config.map_source,
         cell_m=args.cell_m if args.cell_m is not None else config.cell_m,
     )
+    # Flags given on the command line override the --config file; the rest
+    # of its meteor / conditioning settings is kept.
+    config = replace(config, **event_config_overrides(args, config))
     config.validate()
 
     # TODO(Marek): final presentation orchestration and mission presets.
@@ -102,10 +107,27 @@ def main(argv: list[str] | None = None) -> int:
             f"status={rover.mission_status:16s} fear={rover.fear_records}"
         )
 
+    environment = session.model.environment
+    if environment.enabled:
+        print(
+            f"meteors: showers={environment.showers} "
+            f"false_alarms={environment.false_alarms} "
+            f"impacts={environment.impacts_total}"
+        )
+
     output = args.output or Path("results") / f"single_seed_{snapshot.seed}"
     output.mkdir(parents=True, exist_ok=True)
+    episode = snapshot_to_dict(snapshot)
+    # The snapshot keeps only the last events; the complete history of the
+    # sky and of every rover's conditioning trials goes alongside.
+    episode["environment_history"] = environment.history
+    episode["event_log"] = session.model.event_log
+    episode["cue_trials"] = {
+        str(rover.unique_id): list(getattr(rover, "cue_trials", []))
+        for rover in session.model.rovers()
+    }
     (output / "episode.json").write_text(
-        json.dumps(snapshot_to_dict(snapshot), indent=2, sort_keys=True),
+        json.dumps(episode, indent=2, sort_keys=True, default=str),
         encoding="utf-8",
     )
     print(f"Wrote {output / 'episode.json'}")

@@ -22,7 +22,7 @@ import math
 from collections.abc import Callable, Mapping
 
 from config.config import SimulationConfig
-from src.model.types import Position, hex_distance, squeezed
+from src.model.types import Position, hex_distance, rgb_distance, squeezed
 from src.navigation.board import HexGridBoard
 from src.navigation.costs import TerrainCost, mean_cost, risk_cost, stress_aversion
 from src.navigation.energy import seek_charging_spot
@@ -35,6 +35,7 @@ from src.navigation.exploration import (
 )
 from src.navigation.fuzzy import FuzzyInputs, caution, retreat_degree
 from src.navigation.planning import UNKNOWN_CELL_COST, plan_first_step
+from src.navigation.shelter import path_to_shelter
 from src.navigation.types import NavigationDecision, Observation
 
 # Extra cost per cell a swarm target lies beyond ``swarm_cohesion_radius``
@@ -186,6 +187,11 @@ class _StrategyBase:
         self._terrain_cost: TerrainCost = mean_cost
         # Fear events seen at the last decision (a new one ends a crossing).
         self._fear_events = 0
+        # Reaction to the sky (meteor showers): slowing down alternates
+        # driving and waiting; sky statistics for the result tables.
+        self._slow_wait = False
+        self._shelter_decisions = 0
+        self._slow_waits = 0
 
     def reset_for_new_goal(self) -> None:
         """Called by the mission controller when the next waypoint is set."""
@@ -231,6 +237,15 @@ class _StrategyBase:
             float(self.config.terrain_cost_std.get("SafeRegolith", 0.0)),
         )
         decision = self._decide(rover, observation)
+        if (
+            decision is not None
+            and decision.next_position is not None
+            and self._sky_reaction(rover, observation) == "slow"
+            and decision.next_position not in rover.known_terrain
+        ):
+            # Uneasy about the sky: no driving onto ground never seen.
+            self._slow_waits += 1
+            return NavigationDecision(None, "uneasy about the sky: holding", "waiting")
         if (
             decision is not None
             and decision.next_position is not None
@@ -280,6 +295,11 @@ class _StrategyBase:
                 None, "no safe neighbour", "no_path"
             )
 
+        # The sky (meteor showers) comes before charging: a shelter first.
+        sky = self._sky_decision(rover, observation, actions, cell_cost)
+        if sky is not None:
+            return board, actions, sky
+
         # Low battery: go to the nearest known safe cell to charge.
         charge = seek_charging_spot(
             rover, observation, board, cell_cost, terrain_cost=self._terrain_cost
@@ -288,6 +308,82 @@ class _StrategyBase:
             self._moves += 1
             return board, actions, charge
         return board, actions, None
+
+    # ------------------------------------------------------------------
+    # Reaction to the sky (meteor showers)
+    # ------------------------------------------------------------------
+    def sky_reaction(self, rover) -> str | None:
+        """``"shelter"``, ``"slow"`` or None, from what the rover senses now
+        (``sees_shower``, ``sky_reading``, ``cue_fear()``). The plain rover
+        never reacts. Also asked by the rover before it starts charging."""
+
+        return None
+
+    def _sky_reaction(self, rover, observation: Observation | None = None) -> str | None:
+        reaction = self.sky_reaction(rover)
+        if (
+            reaction is not None
+            and observation is not None
+            and not observation.shower_active
+            and observation.retreat_required
+        ):
+            # On strongly feared ground the retreat reflex comes first; the
+            # anticipated shower can wait one step.
+            return None
+        return reaction
+
+    def _sky_decision(
+        self,
+        rover,
+        observation: Observation,
+        actions: list[Position],
+        cell_cost: CellCost | None = None,
+    ) -> NavigationDecision | None:
+        reaction = self._sky_reaction(rover, observation)
+        if reaction != "slow":
+            self._slow_wait = False
+        if reaction == "shelter":
+            self._shelter_decisions += 1
+            radius = int(self.config.conditioned_fear.shelter_search_radius)
+            passable = None
+            if cell_cost is not None and hasattr(self, "_retreat_level"):
+                # Never through (or into) ground the rover would retreat from.
+                level = self._retreat_level()
+                passable = lambda info: cell_cost(info) < level
+            path = path_to_shelter(rover, radius, passable)
+            meta = {"shelter": 1.0}
+            if path is not None:
+                # The chosen shelter (shown in the viewer).
+                meta["shelter_x"] = float(path[-1][0])
+                meta["shelter_y"] = float(path[-1][1])
+            if path is None:
+                return NavigationDecision(
+                    None, "sheltering: no shelter in reach, safe mode", "waiting", meta
+                )
+            if len(path) == 1:
+                reason = (
+                    "sheltering from meteor shower"
+                    if observation.shower_active
+                    else "sheltering from expected meteor shower"
+                )
+                return NavigationDecision(None, reason, "waiting", meta)
+            if path[1] in actions:
+                self._moves += 1
+                reason = (
+                    "seeking shelter from meteor shower"
+                    if observation.shower_active
+                    else "seeking shelter: sky warning sign"
+                )
+                return NavigationDecision(path[1], reason, "moving", meta)
+            return NavigationDecision(
+                None, "sheltering: way to shelter blocked", "waiting", meta
+            )
+        if reaction == "slow":
+            self._slow_wait = not self._slow_wait
+            if self._slow_wait:
+                self._slow_waits += 1
+                return NavigationDecision(None, "uneasy about the sky: slowing down", "waiting")
+        return None
 
     def _lrta_step(
         self,
@@ -472,6 +568,8 @@ class _StrategyBase:
             "forced_visits": self._forced_visits,
             "retreats": self._retreats,
             "looks": self._looks,
+            "shelter_decisions": self._shelter_decisions,
+            "slow_waits": self._slow_waits,
             "scientific": 1,
         }
 
@@ -665,6 +763,30 @@ class EmotionalStrategy(_AverseStrategy):
     ) -> bool:
         return observation.retreat_required
 
+    def sky_reaction(self, rover) -> str | None:
+        """Learned reaction to the sky sign, innate reaction to a shower.
+
+        Meteors falling within reach send the anxious rover to a shelter
+        (unconditioned response, but without warning; also with conditioning
+        off). The sign alone does so only after conditioning: from
+        ``response_threshold`` of fear it seeks shelter, from
+        ``slowdown_threshold`` it slows down.
+        """
+
+        if not self.config.meteor.enabled:
+            return None
+        if getattr(rover, "sees_shower", False):
+            return "shelter"
+        if not getattr(rover, "conditioning_enabled", False):
+            return None
+        config = self.config.conditioned_fear
+        fear = float(rover.cue_fear())
+        if fear >= float(config.response_threshold):
+            return "shelter"
+        if fear >= float(config.slowdown_threshold):
+            return "slow"
+        return None
+
 
 class FuzzyStrategy(_AverseStrategy):
     """Plain control whose cost and retreat come from fuzzy expert rules.
@@ -715,6 +837,23 @@ class FuzzyStrategy(_AverseStrategy):
             return False
         degree = retreat_degree(cell_cost(info) / weight, rover.stress_level)
         return degree >= float(self.config.fuzzy_retreat_level)
+
+    def sky_reaction(self, rover) -> str | None:
+        """Expert rule (an unconditioned reflex imprinted by the designer,
+        Bielecki 2014): the known warning sign or falling meteors mean
+        "go to a shelter", every time, without learning."""
+
+        meteor = self.config.meteor
+        if not meteor.enabled:
+            return None
+        if getattr(rover, "sees_shower", False):
+            return "shelter"
+        reading = getattr(rover, "sky_reading", None)
+        if reading is not None and rgb_distance(reading, meteor.sky_signature) <= float(
+            self.config.sky_margin
+        ):
+            return "shelter"
+        return None
 
 
 class SwarmEmotionalStrategy(EmotionalStrategy):

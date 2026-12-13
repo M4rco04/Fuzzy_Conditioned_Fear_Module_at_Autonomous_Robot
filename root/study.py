@@ -12,14 +12,19 @@ Parts:
   ablation     - what each element of the anxiety model contributes
   sensitivity  - how results change with S_crit, fear weight and fear decay
   noise        - survival as a function of camera RGB noise
+  conditioning - meteor showers preceded by a sky sign: acquisition,
+                 response and extinction of the conditioned fear (an
+                 extension, not in the papers; only on request)
 
 Example:
     uv run study --runs 100 --sens-runs 50 --workers 6
+    uv run study --parts conditioning -n 10 --workers 2
 """
 
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
@@ -29,7 +34,13 @@ from typing import Any
 
 import pandas as pd
 
-from config.config import MAP_SOURCES, HomeostatConfig, SimulationConfig
+from config.config import (
+    MAP_SOURCES,
+    ConditionedFearConfig,
+    HomeostatConfig,
+    MeteorConfig,
+    SimulationConfig,
+)
 from root.analyze import TESTS, _map_text, _run_one
 from src.analytics.benchmark import rate_interval
 
@@ -74,6 +85,46 @@ NOISE_LEVELS = [0.0, 2.5, 5.0, 10.0, 15.0, 20.0, 30.0]
 NOISE_VARIANTS = [("Plain ×1", "online", 1), ("Anxiety ×1", "emotional", 1), ("Swarm ×3", "swarm_emotional", 3)]
 
 
+# Conditioning protocol (exploration, 500 steps): four showers announced by
+# the sky sign (acquisition; from the 2nd-3rd on the sign alone sends the
+# rover to shelter), five signs without a shower (extinction), one more
+# shower after extinction (the anticipation is gone). Each shower falls around
+# a rover; events are 50 steps apart (longer than warning + shower + cooldown).
+CONDITIONING_SHOWERS = (30, 80, 130, 180, 480)
+CONDITIONING_FALSE_ALARMS = (230, 280, 330, 380, 430)
+# Showers after which the sign has been learnt (exposure compared there).
+LEARNT_SHOWERS = (2, 3, 4)
+INNATE = "Anxiety ×1, innate response only"
+CONDITIONING_METEOR = MeteorConfig(
+    enabled=True,
+    trigger="scheduled",
+    schedule=CONDITIONING_SHOWERS,
+    false_alarm_schedule=CONDITIONING_FALSE_ALARMS,
+    zone_center="rover",
+)
+CONDITIONING_CONDITIONS: list[tuple[str, str, int, bool]] = [
+    # (condition, navigation mode, rovers, conditioned fear on)
+    ("Plain ×1", "online", 1, False),
+    ("Fuzzy rules ×1", "fuzzy", 1, False),
+    (INNATE, "emotional", 1, False),
+    ("Anxiety ×1 + conditioning", "emotional", 1, True),
+    ("Swarm ×3 + conditioning", "swarm_emotional", 3, True),
+]
+CONDITIONED = "Anxiety ×1 + conditioning"
+# (A, B, measure): paired tests of the conditioning part.
+CONDITIONING_COMPARISONS = [
+    # The anticipatory response against the innate one (both shelter while
+    # meteors fall; only the conditioned rover does so on the sign).
+    (INNATE, CONDITIONED, "exposed_learnt"),
+    (INNATE, CONDITIONED, "exposed_after_extinction"),
+    (INNATE, CONDITIONED, "damage_per_shower"),
+    ("Fuzzy rules ×1", CONDITIONED, "shelter_per_false_alarm"),
+    ("Fuzzy rules ×1", CONDITIONED, "exposed_learnt"),
+    ("Plain ×1", CONDITIONED, "rovers_survived"),
+]
+CUE_CHECKPOINT = 10  # steps between saved points of the association curve
+
+
 def _apply(config: SimulationConfig, overrides: dict[str, Any]) -> SimulationConfig:
     homeostat = overrides.get("homeostat")
     rest = {k: v for k, v in overrides.items() if k != "homeostat"}
@@ -89,9 +140,76 @@ def _apply(config: SimulationConfig, overrides: dict[str, Any]) -> SimulationCon
 
 def _task(task: tuple[str, str, float | None, SimulationConfig, str, str, int, str, int]) -> dict[str, Any]:
     part, condition, value, config, variant, mode, rovers, test, seed = task
-    episode = _run_one((config, variant, mode, rovers, test, seed))["episode"]
+    result = _run_one((config, variant, mode, rovers, test, seed))
+    episode = result["episode"]
     episode.update(part=part, condition=condition, value=value)
+    if part == "conditioning":
+        # Association curve at fixed steps (last value carried to the end).
+        curve = result["cue_curve"] or [0.0]
+        for step in range(CUE_CHECKPOINT, config.max_steps + 1, CUE_CHECKPOINT):
+            episode[f"cue_v_{step:04d}"] = curve[min(step, len(curve)) - 1]
+        episode.update(sky_event_measures(result, len(config.meteor.schedule)))
     return episode
+
+
+def sky_event_measures(result: dict[str, Any], showers: int) -> dict[str, float]:
+    """Measures per sky event a rover actually faced.
+
+    The windows come from the event history (an event may wait for the
+    cooldown), and each value is divided by the rovers operational when the
+    sign appeared. An event no rover faced (all destroyed, run over) is NaN,
+    not 0: a rover that is gone was not "never exposed", and the paired tests
+    drop such seeds instead of rewarding the condition that dies sooner.
+    """
+
+    nan = float("nan")
+    operational = result["operational_curve"]
+
+    def at(curve: list, step: int) -> float:
+        # Cumulative value after ``step`` (0 before the first step).
+        if step <= 0 or not curve:
+            return 0.0
+        return float(curve[min(step, len(curve)) - 1])
+
+    events: dict[int, dict[str, int]] = {}
+    for entry in result["sky_events"]:
+        events.setdefault(int(entry["event_id"]), {})[entry["type"]] = int(entry["step"])
+    shower_windows, alarm_windows = [], []
+    for event in (events[key] for key in sorted(events)):
+        onset = event.get("meteor_warning")
+        if onset is None:
+            continue
+        faced = at(operational, onset)
+        if "meteor_shower_start" in event:
+            end = event.get("meteor_shower_end")
+            shower_windows.append((onset, end, faced))
+        elif "meteor_false_alarm_end" in event:
+            alarm_windows.append((onset, event["meteor_false_alarm_end"], faced))
+
+    def per_event(curve: list, window: tuple[int, int | None, float]) -> float:
+        onset, end, faced = window
+        if end is None or faced <= 0:
+            return nan
+        return (at(curve, end) - at(curve, onset - 1)) / faced
+
+    out: dict[str, float] = {}
+    exposure = [per_event(result["exposure_curve"], w) for w in shower_windows]
+    damage = [per_event(result["shower_damage_curve"], w) for w in shower_windows]
+    exposure += [nan] * (showers - len(exposure))
+    damage += [nan] * (showers - len(damage))
+    for index, value in enumerate(exposure[:showers], 1):
+        out[f"exposed_shower_{index}"] = value
+
+    def mean(values: list[float]) -> float:
+        values = [v for v in values if not math.isnan(v)]
+        return sum(values) / len(values) if values else nan
+
+    out["exposed_learnt"] = mean([exposure[i - 1] for i in LEARNT_SHOWERS if i <= showers])
+    out["exposed_after_extinction"] = exposure[showers - 1] if showers else nan
+    out["damage_per_shower"] = mean(damage)
+    alarms = [per_event(result["false_alarm_shelter_curve"], w) for w in alarm_windows]
+    out["shelter_per_false_alarm"] = mean(alarms)
+    return out
 
 
 def build_tasks(args: argparse.Namespace, base: SimulationConfig) -> list[tuple]:
@@ -123,6 +241,14 @@ def build_tasks(args: argparse.Namespace, base: SimulationConfig) -> list[tuple]
             config = _apply(base, {"rgb_noise_sigma": sigma})
             for name, mode, rovers in NOISE_VARIANTS:
                 tasks += [("noise", name, sigma, config, name, mode, rovers, "exploration", s) for s in seeds]
+    if "conditioning" in args.parts:
+        for condition, mode, rovers, conditioned in CONDITIONING_CONDITIONS:
+            config = _apply(base, {
+                "meteor": CONDITIONING_METEOR,
+                "conditioned_fear": ConditionedFearConfig(enabled=conditioned),
+            })
+            tasks += [("conditioning", condition, None, config, condition, mode, rovers, "exploration", s)
+                      for s in seeds]
     return tasks
 
 
@@ -171,6 +297,11 @@ def paired_test(frame: pd.DataFrame, a: str, b: str, test: str, column: str) -> 
     y = sub[sub["condition"] == b].set_index("seed")[column].astype(float)
     common = x.index.intersection(y.index)
     x, y = x.loc[common], y.loc[common]
+    # Seeds where a measure is undefined for either condition (e.g. no rover
+    # left to face the event) are not compared.
+    keep = x.notna() & y.notna()
+    x, y = x[keep], y[keep]
+    common = x.index
     binary = set(x.unique()) | set(y.unique()) <= {0.0, 1.0}
     if binary:
         better, worse = int(((x == 0) & (y == 1)).sum()), int(((x == 1) & (y == 0)).sum())
@@ -244,6 +375,57 @@ def ablation_tests(frame: pd.DataFrame) -> pd.DataFrame:
     for test, column in (("exploration", "rovers_survived"), ("goal_navigation", "rovers_at_goal")):
         rows.append(paired_test(frame, "No anxiety (plain)", "Full model", test, column))
     return holm(pd.DataFrame(rows))
+
+
+def conditioning_rows(frame: pd.DataFrame) -> pd.DataFrame:
+    """Per condition: survival plus the meteor and conditioning measures,
+    per rover (a swarm sums them over its rovers)."""
+
+    rates = rate_rows(frame, ["condition"])
+    frame = frame.copy()
+    for column in ("meteor_hits", "damage_during_shower", "false_alarm_shelter_steps",
+                   "shelter_steps", "paired_trials", "unpaired_trials"):
+        frame[column] = frame[column].astype(float) / frame["rovers"]
+    extra = frame.groupby("condition", sort=False).agg(
+        meteor_hits_mean=("meteor_hits", "mean"),
+        damage_during_shower_mean=("damage_during_shower", "mean"),
+        damage_during_shower_sem=("damage_during_shower", "sem"),
+        exposed_learnt_mean=("exposed_learnt", "mean"),
+        exposed_learnt_sem=("exposed_learnt", "sem"),
+        exposed_after_extinction_mean=("exposed_after_extinction", "mean"),
+        damage_per_shower_mean=("damage_per_shower", "mean"),
+        damage_per_shower_sem=("damage_per_shower", "sem"),
+        shelter_per_false_alarm_mean=("shelter_per_false_alarm", "mean"),
+        false_alarm_shelter_steps_mean=("false_alarm_shelter_steps", "mean"),
+        shelter_steps_mean=("shelter_steps", "mean"),
+        cue_association_mean=("cue_association", "mean"),
+        paired_trials_mean=("paired_trials", "mean"),
+        unpaired_trials_mean=("unpaired_trials", "mean"),
+    )
+    return rates.merge(extra, left_on="condition", right_index=True)
+
+
+def conditioning_curve(frame: pd.DataFrame) -> pd.DataFrame:
+    """Mean association with the sky sign per condition and step."""
+
+    columns = sorted(c for c in frame.columns if c.startswith("cue_v_"))
+    rows = []
+    for condition, group in frame.groupby("condition", sort=False):
+        for column in columns:
+            values = group[column].astype(float)
+            rows.append({
+                "condition": condition,
+                "step": int(column.removeprefix("cue_v_")),
+                "mean": float(values.mean()),
+                "sem": float(values.sem()) if len(values) > 1 else 0.0,
+            })
+    return pd.DataFrame(rows)
+
+
+def conditioning_tests(frame: pd.DataFrame) -> pd.DataFrame:
+    return holm(pd.DataFrame(
+        [paired_test(frame, a, b, "exploration", column) for a, b, column in CONDITIONING_COMPARISONS]
+    ))
 
 
 # ----------------------------------------------------------------------
@@ -348,6 +530,51 @@ def write_report(out: Path, args: argparse.Namespace, results: dict[str, Any], s
             [[f"{s:g}", *[_pct(*rates[(rates.value == s) & (rates.condition == c)][["survival_rate", "survival_ci_low", "survival_ci_high"]].iloc[0]) for c in conditions]]
              for s in sorted(rates["value"].unique())]))
         text += ["", "![camera noise](plots/noise.png)", ""]
+    if "conditioning" in results:
+        rates, tests, curve = results["conditioning"]
+        text += ["## 5. Conditioned fear of the sky sign (meteor showers)", "",
+                 ("An extension of the papers. Exploration, one shower around a rover at steps "
+                  f"{', '.join(map(str, CONDITIONING_SHOWERS[:-1]))} (acquisition), the sky sign without a shower at "
+                  f"{', '.join(map(str, CONDITIONING_FALSE_ALARMS))} (extinction) and one more shower at "
+                  f"{CONDITIONING_SHOWERS[-1]} (after extinction). Each shower is announced by the sign "
+                  f"({CONDITIONING_METEOR.warning_steps} steps). Defaults of `MeteorConfig` and "
+                  "`ConditionedFearConfig`. Plain rovers never react; all anxious rovers shelter while "
+                  "meteors fall within reach (innate response); only the conditioned rover also "
+                  "shelters on the sign alone; fuzzy rules shelter at every sign by a fixed rule. "
+                  "*Exposed steps*: steps out of shelter with meteors within reach, per shower and "
+                  f"rover, mean over showers {', '.join(map(str, LEARNT_SHOWERS))} (sign learnt) and in "
+                  "the last shower (after extinction); this is what the anticipation changes. The "
+                  "per-event measures count only the events a rover faced while operational (a "
+                  "destroyed rover is not \"unexposed\"; the paired tests skip such seeds). Damage "
+                  "depends on rare direct hits and needs many runs. Survival differs between the "
+                  "modes mostly because of the terrain (the same ranking without meteors, see "
+                  "section 1)."), ""]
+        text.append(_table(
+            ["Condition", "Rover survival", "Exposed steps / shower (learnt / after extinction)",
+             "Meteor hits / rover", "Damage / shower faced",
+             "Shelter steps / false alarm faced", "Final association V", "Trials paired / unpaired"],
+            [[r.condition, _pct(r.survival_rate, r.survival_ci_low, r.survival_ci_high),
+              f"{r.exposed_learnt_mean:.2f} / {r.exposed_after_extinction_mean:.2f}",
+              f"{r.meteor_hits_mean:.2f}",
+              f"{r.damage_per_shower_mean:.2f} ± {1.96 * (r.damage_per_shower_sem if r.damage_per_shower_sem == r.damage_per_shower_sem else 0):.2f}",
+              f"{r.shelter_per_false_alarm_mean:.2f}", f"{r.cue_association_mean:.2f}",
+              f"{r.paired_trials_mean:.1f} / {r.unpaired_trials_mean:.1f}"]
+             for r in rates.itertuples()]))
+        text += ["", ("Association V fades slowly between trials (`ConditionedFearConfig.decay`); "
+                      "the swarm also learns from radio packets."), "",
+                 "Association V with the sky sign (mean over simulations):", ""]
+        conditioned = curve[curve["condition"] == CONDITIONED]
+        marks = sorted({s + CONDITIONING_METEOR.warning_steps + CONDITIONING_METEOR.duration_steps + CUE_CHECKPOINT
+                        for s in CONDITIONING_SHOWERS} | {s + CONDITIONING_METEOR.warning_steps + CUE_CHECKPOINT
+                                                          for s in CONDITIONING_FALSE_ALARMS} | {CUE_CHECKPOINT})
+        points = []
+        for mark in marks:
+            row = conditioned[conditioned["step"] >= mark].head(1)
+            if not row.empty:
+                points.append([str(int(row["step"].iloc[0])), f"{row['mean'].iloc[0]:.3f}"])
+        text.append(_table(["Step", f"V ({CONDITIONED})"], points))
+        text += ["", "Paired tests:", "", _test_table(tests), "",
+                 "![conditioned fear](plots/conditioning.png)", ""]
     report = out / "report.md"
     report.write_text("\n".join(text), encoding="utf-8")
     return report
@@ -363,7 +590,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--base-seed", type=int, default=1000, help="First held-out seed.")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--parts", nargs="+", default=["swarm", "ablation", "sensitivity", "noise"],
-                        choices=["swarm", "ablation", "sensitivity", "noise"])
+                        choices=["swarm", "ablation", "sensitivity", "noise", "conditioning"])
     parser.add_argument("--max-steps", type=int, default=500)
     parser.add_argument("--map", dest="map_source", default=SimulationConfig().map_source,
                         choices=MAP_SOURCES,
@@ -438,6 +665,16 @@ def main(argv: list[str] | None = None) -> int:
         rates.to_csv(out / "noise.csv", index=False, float_format="%.4f")
         study_plots.plot_noise(rates, out / "plots" / "noise.png")
         results["noise"] = rates
+    if "conditioning" in args.parts:
+        sub = frame[frame["part"] == "conditioning"]
+        rates, tests, curve = conditioning_rows(sub), conditioning_tests(sub), conditioning_curve(sub)
+        rates.to_csv(out / "conditioning.csv", index=False, float_format="%.4f")
+        tests.to_csv(out / "conditioning_tests.csv", index=False, float_format="%.4g")
+        curve.to_csv(out / "conditioning_curve.csv", index=False, float_format="%.4f")
+        study_plots.plot_conditioning(
+            rates, curve, CONDITIONING_METEOR, out / "plots" / "conditioning.png"
+        )
+        results["conditioning"] = (rates, tests, curve)
 
     report = write_report(out, args, results, seconds)
     print(report.read_text(encoding="utf-8"))

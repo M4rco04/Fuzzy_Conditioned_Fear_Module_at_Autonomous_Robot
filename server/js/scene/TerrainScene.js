@@ -10,6 +10,7 @@ import { TerrainTooltip } from "../ui/TerrainTooltip.js";
 import { RoverTooltip } from "../ui/RoverTooltip.js";
 import { RoverLayer } from "../rover/RoverLayer.js";
 import { HazardDirector } from "../hazards/HazardDirector.js";
+import { EnvironmentLayer } from "../simulation/EnvironmentLayer.js";
 
 export class TerrainScene {
   /**
@@ -101,6 +102,7 @@ export class TerrainScene {
       assets: this.assets,
     });
     this.hazards = new HazardDirector(this);
+    this.environmentLayer = new EnvironmentLayer(this);
     this.terrainTooltip = new TerrainTooltip(this.container);
     this.roverTooltip = new RoverTooltip(this.container);
 
@@ -145,6 +147,7 @@ export class TerrainScene {
       const delta = Math.min(this.clock.getDelta(), 0.1);
       this.roverLayer.update(delta);
       this.hazards?.update(delta);
+      this.environmentLayer?.update(delta);
       if (this.followObject) {
         const followed = this.followObject.getWorldPosition(new THREE.Vector3());
         this.focusTarget = followed.clone();

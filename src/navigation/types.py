@@ -57,6 +57,13 @@ class Observation:
     current_terrain: TerrainObservation | None
     # Positions of other swarm rovers heard over the radio (id -> position).
     swarm_peers: Mapping[int, Position] = field(default_factory=dict)
+    # Sky (meteor showers): the camera reading of the sky, whether it differs
+    # from the usual sky, whether meteors are seen falling, and the fear the
+    # sky sign raises (conditioned fear, 0 when not conditioned).
+    sky_reading: RGB | None = None
+    sky_changed: bool = False
+    shower_active: bool = False
+    cue_fear: float = 0.0
 
 
 @dataclass(frozen=True)

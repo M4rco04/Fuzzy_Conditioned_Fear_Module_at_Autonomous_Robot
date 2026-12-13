@@ -11,7 +11,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from config.config import SimulationConfig
-from server.simulation_runtime import SimulationRuntime
+from server.simulation_runtime import EventBusyError, SimulationRuntime
 from server.terrain_data import generate_terrain_grid as _generate_terrain_grid
 
 WEBSITE_ROOT = Path(__file__).parent
@@ -31,8 +31,10 @@ STATIC_FILES = {
     "/js/ui/RoverTooltip.js": ("js/ui/RoverTooltip.js", "text/javascript; charset=utf-8"),
     "/js/rover/RoverModel.js": ("js/rover/RoverModel.js", "text/javascript; charset=utf-8"),
     "/js/rover/RoverLayer.js": ("js/rover/RoverLayer.js", "text/javascript; charset=utf-8"),
+    "/js/rover/ShelterLayer.js": ("js/rover/ShelterLayer.js", "text/javascript; charset=utf-8"),
     "/js/simulation/SimulationClient.js": ("js/simulation/SimulationClient.js", "text/javascript; charset=utf-8"),
     "/js/simulation/SimulationPanel.js": ("js/simulation/SimulationPanel.js", "text/javascript; charset=utf-8"),
+    "/js/simulation/EnvironmentLayer.js": ("js/simulation/EnvironmentLayer.js", "text/javascript; charset=utf-8"),
     "/js/hazards/HazardFx.js": ("js/hazards/HazardFx.js", "text/javascript; charset=utf-8"),
     "/js/hazards/ReflexController.js": ("js/hazards/ReflexController.js", "text/javascript; charset=utf-8"),
     "/js/hazards/Ravine.js": ("js/hazards/Ravine.js", "text/javascript; charset=utf-8"),
@@ -96,6 +98,12 @@ class TerrainRequestHandler(BaseHTTPRequestHandler):
         try:
             if path == "/api/simulation/step":
                 self._send_json(self.web_server.runtime.step())
+            elif path == "/api/simulation/meteor":
+                self._send_json(self.web_server.runtime.trigger_meteor())
+            elif path == "/api/simulation/false-alarm":
+                self._send_json(
+                    self.web_server.runtime.trigger_meteor(false_alarm=True)
+                )
             elif path == "/api/simulation/reset":
                 seed = payload.get("seed")
                 self._send_json(
@@ -105,6 +113,8 @@ class TerrainRequestHandler(BaseHTTPRequestHandler):
                 )
             else:
                 self.send_error(HTTPStatus.NOT_FOUND, "Not found")
+        except EventBusyError as error:
+            self._send_json({"error": str(error)}, status=HTTPStatus.CONFLICT)
         except (ValueError, TypeError) as error:
             self._send_json(
                 {"error": str(error)}, status=HTTPStatus.BAD_REQUEST
@@ -171,6 +181,7 @@ class WebServer:
         solar_charging: bool = True,
         map_source: str | None = None,
         cell_m: float | None = None,
+        **config_overrides: Any,
     ) -> None:
         if width <= 0 or height <= 0:
             raise ValueError("Terrain dimensions must be positive")
@@ -189,6 +200,7 @@ class WebServer:
             solar_charging=solar_charging,
             map_source=map_source or SimulationConfig().map_source,
             cell_m=cell_m,
+            **config_overrides,
         )
         config.validate()
         self.config = config
@@ -210,6 +222,7 @@ class WebServer:
 def main(argv: list[str] | None = None) -> None:
     import argparse
 
+    from config.cli import add_event_arguments, event_config_overrides
     from config.config import MAP_SOURCES, MISSION_MODES, NAVIGATION_MODES
 
     parser = argparse.ArgumentParser(description="Live 3D Mars rover viewer.")
@@ -239,6 +252,7 @@ def main(argv: list[str] | None = None) -> None:
         default=True,
         help="Solar charging on SafeRegolith (--no-charging disables it).",
     )
+    add_event_arguments(parser)
     args = parser.parse_args(argv)
 
     print(
@@ -256,6 +270,7 @@ def main(argv: list[str] | None = None) -> None:
         solar_charging=args.charging,
         map_source=args.map_source,
         cell_m=args.cell_m,
+        **event_config_overrides(args),
     ).serve_forever()
 
 

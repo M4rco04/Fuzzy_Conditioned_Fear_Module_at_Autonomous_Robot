@@ -63,13 +63,16 @@ seeds 0–99 with `uv run tune`) with the frozen default parameters, and writes
 - `ablation` – the full anxiety model vs. versions without each element,
 - `sensitivity` – `S_crit`, fear weight, fear decay and the safe slope
   `alpha_safe`, one at a time,
-- `noise` – survival as a function of camera noise.
+- `noise` – survival as a function of camera noise,
+- `conditioning` (only on request) – meteor showers announced by a sky sign:
+  acquisition, response and extinction of the conditioned fear (see
+  *Meteor showers and the conditioned fear of the sky sign*).
 
 | Parameter | Default | Meaning |
 |---|---|---|
 | `-n`, `--runs` | `100` | Simulations per condition and test. |
 | `--sens-runs` | `50` | Simulations per sensitivity point. |
-| `--parts` | all four | Subset of `swarm ablation sensitivity noise`. |
+| `--parts` | `swarm ablation sensitivity noise` | Subset of `swarm ablation sensitivity noise conditioning`. |
 | `--map`, `--cell-m` | `mars`, map default | Terrain. |
 | `--base-seed` | `1000` | First held-out seed. |
 | `--workers` | `4` | Parallel processes. |
@@ -80,6 +83,7 @@ seeds 0–99 with `uv run tune`) with the frozen default parameters, and writes
 ```bash
 uv run study --workers 15 --map mars                                     # results/study
 uv run study --workers 15 --map atacama --output results/study_atacama
+uv run study --parts conditioning -n 10 --workers 2                      # section 5 of the report
 ```
 
 ### `uv run validate` — model validation
@@ -119,7 +123,39 @@ Serves the terrain, animated rovers, telemetry and playback controls at
 
 ```bash
 uv run server --navigation-mode emotional --rovers 1 --map atacama --seed 7
+uv run server --navigation-mode emotional --rovers 1 --meteors --meteor-trigger manual --meteor-zone rover
 ```
+
+
+**Meteor showers and conditioned fear** (`server` and `simulate`; off by
+default, see *Meteor showers and the conditioned fear of the sky sign*):
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `--meteors` | off | Turn on meteor showers. |
+| `--meteor-trigger` | `random` | `random`, `scheduled` or `manual` (server buttons / API). |
+| `--meteor-rate` | `0.01` | Chance per idle step that a warning starts (random trigger). |
+| `--meteor-schedule` | – | Steps at which a warning followed by a shower starts, e.g. `40,120`. |
+| `--false-alarm-schedule` | – | Steps at which a warning without a shower starts, e.g. `200,240`. |
+| `--meteor-intensity` | `2.0` | Mean number of impacts per shower step. |
+| `--meteor-zone` | `random` | Centre of the shower zone: `random`, `rover` or `x,y`. |
+| `--conditioned-fear` / `--no-conditioned-fear` | follows `--meteors` | Learned fear of the sky sign. |
+| `--cue-learning-rate` | `0.35` | Rescorla–Wagner learning rate per paired shower. |
+| `--cue-extinction-rate` | `0.2` | Extinction rate per warning without a shower. |
+
+With `--meteors` the panel shows the *Sim: meteor shower* and *Sim: false
+alarm* buttons (`POST /api/simulation/meteor`, `POST
+/api/simulation/false-alarm`; with `--meteor-trigger manual` they are the only
+trigger). The *Shelters* switch (on by default) outlines every shelter cell
+in blue (safe regolith next to boulders or a steep wall); a rover driving to
+a shelter gets a dashed line to the chosen cell, a rover waiting in it a
+filled blue hexagon, and a rover with no shelter in reach (it stops) an
+orange one; the tooltip says which. The buttons are disabled while a sky event is under way (warning, shower,
+cooldown; the API answers 409) and once the run has finished. Flags given on
+the command line override the `--config` file; its other meteor and
+conditioning settings are kept. The sky changes colour and flashes during the
+warning, the bolides of the Python impacts fall in the scene, and the rover
+tooltip shows its association with the sky sign.
 
 **Hazard scenarios (3D, display only).** The panel at the bottom left (also
 in `show_map`) plays scripted catastrophes with a separate scenario rover:
@@ -150,6 +186,14 @@ Prints the end state of every rover and writes `episode.json`.
 | `--max-steps` | from config (`500`) | Step limit. |
 | `--config` | – | JSON file with a saved `SimulationConfig`. |
 | `--output` | `results/single_seed_<seed>` | Output directory. |
+| meteor flags | off | As for the server (above). |
+
+```bash
+# Acquisition (3 showers) and extinction (signs without a shower); episode.json
+# then holds meteor_impact, cue_imprint, cue_extinction and shelter_sought events
+uv run simulate --navigation-mode emotional --rovers 1 --seed 42 --meteors \
+  --meteor-trigger scheduled --meteor-schedule 40,120,200 --false-alarm-schedule 280,320,360
+```
 
 ### `uv run batch-run` — general Monte Carlo pipeline
 
@@ -278,7 +322,12 @@ hazardous ground and are rejected).
 | "Panic attack": after many dangers the robot fears almost everything (2025). | Measured: fears per rover and rovers that fear plain safe regolith. |
 | Simple vs. emotional robot, 11–30 missions each. | Paired seeds (the same maps for every variant), 95% CIs (Wilson; bootstrap over simulations for several rovers on one map), McNemar and Wilcoxon tests. |
 
-**Extensions not in the papers:** real terrain maps, the traction model, the swarm with radio sharing of fears,
+| Avoiding the circumstances that *preceded* the danger; an alarm stores the whole short-term memory (2017, 2025). | The sky reading is kept in short-term memory next to the terrain: a meteor hit under the warning sky imprints the sign in one act, like the terrain (a terrain accident does not imprint the sign, and a meteor hit does not imprint the ground; contingency, see below). |
+| Unconditioned reflexes are put in by the designer when the typical situations are known in advance (2014). | The `fuzzy` rover shelters at every sky sign by a fixed expert rule, without learning. |
+
+**Extensions not in the papers:** meteor showers, the sky sign and its
+gradual (Rescorla–Wagner) acquisition and extinction (the papers have only
+one-act imprinting and no extinction), real terrain maps, the traction model, the swarm with radio sharing of fears,
 exponential decay of fear, the homeostat stress formula, the
 accumulated-stress alarm, solar charging, LRTA* route search with a local lookahead, exploration
 from the start outwards, looking before driving onto unseen ground, and the
@@ -717,6 +766,86 @@ The rules know all terrain types in advance; the anxious rover knows nothing
 and has to pay for every lesson with an accident. The comparison shows the
 price of learning from experience.
 
+### Meteor showers and the conditioned fear of the sky sign
+
+An extension, off by default (`MeteorConfig`, `ConditionedFearConfig`); with
+both off the simulation is bit-for-bit the same as before
+(`tests/test_regression_baseline.py`). Meteors draw from their own random
+stream (`[seed, 2]`).
+
+- **Event** (`src/environment/events.py`, ticked at the start of every step):
+  `warning` (sky sign, `warning_steps` = 3) → `shower` (`duration_steps` = 8,
+  Poisson impacts with mean `intensity` = 2 per step in a zone of radius 8)
+  → `cooldown` (30 steps). A *false alarm* is a warning without a shower.
+  Triggers: random, scheduled or manual (server). A direct hit costs 35 hull,
+  an adjacent impact 8; a rover in shelter (next to boulders or a steep wall,
+  `src/navigation/shelter.py`) takes 20% of it. The damage goes through the
+  homeostat like any terrain damage.
+- **Sign:** the sky turns blue (RGB 140, 180, 255) for the warning. The camera
+  reads it with noise; the usual sky is calibrated over the first 10 readings
+  (and stays the running mean of every unchanged reading after that), and a
+  reading further than the *sky margin* `fear_rgb_tolerance + 3σ√3` (the
+  camera noise margin, `SimulationConfig.sky_margin`) from it is a *changed
+  sky*. Only the changed sky is stored in short-term memory; the usual sky is
+  the habituated background and is never conditioned. A learnt sign is
+  recognised with the same margin, and its record is keyed by the running
+  mean of its readings, so camera noise does not split one sign into several
+  records (the fuzzy rule recognises the sign with the same margin).
+- **Learning** (only `emotional` and `swarm_emotional`), one association V per
+  sign, stored like terrain fears. At most one learning step per sky
+  event and rover. It fades with time by
+  `ConditionedFearConfig.decay` = 0.001 per step (half-life ~690 steps;
+  a learned fear is long-lasting and weakens mainly by extinction), slower
+  than the terrain fears (`fear_decay` = 0.005):
+  - *one-act:* a homeostat alarm caused by a meteor hit (in this step) while
+    the sign is in short-term memory imprints it, `V ← min(1, V + intensity)`,
+    once per trial (not again while `V ≥ reimprint_below`, as for terrain);
+    the trial then counts as paired. Contingency in both directions: a terrain
+    accident under the sign or during a shower imprints the terrain, not the
+    sign, and a meteor hit imprints the sign, not the ground the rover stands
+    on (usually the safe regolith of a shelter). The papers store the whole
+    short-term memory; for the sky and the meteors that would be conditioning
+    by chance coincidence;
+  - *paired trial:* a shower in the rover's zone within `warning_steps + 1`
+    steps of the sign, `V += α(1 − V)`, α = `learning_rate` = 0.35;
+  - *unpaired trial (extinction):* the sign is gone and no meteors reached the
+    rover (a shower of the same event elsewhere must be over for a step, so
+    a rover that drives into it later books a pairing, not both),
+    `V ← V(1 − β)`, β = `extinction_rate` = 0.2;
+  - *swarm:* a paired trial (or imprint) is sent by radio, once per trial,
+    with its sky event; a peer learns it with `radio_fear_gain` instead of
+    extinguishing, but not on top of its own pairing for that event, and
+    several messages about one event count once (own pairing > radio >
+    extinction). Destroyed or overturned rovers do not listen.
+- **Fear and behaviour:** while the sign is seen the fear is `V`; it adds
+  `stress_gain·V` (40) to stress (kept out of the alarm, so the sign alone
+  does not imprint terrain). `V ≥ response_threshold` (0.5): drive to the
+  nearest known shelter within `shelter_search_radius` (6) and wait there
+  (no shelter in reach: stop); `V ≥ slowdown_threshold` (0.25): every other
+  step waits, no driving onto unseen cells. Falling meteors within reach
+  send the anxious rover to shelter regardless of V (unconditioned response,
+  but without warning); it stays alert until that shower ends, so a rover
+  that got out of reach on its way to a shelter does not turn back. `fuzzy` shelters at every sign; `online` never reacts.
+- **Study result** (`uv run study --parts conditioning -n 60`; measures per
+  sky event a rover faced while operational, so a destroyed rover does not
+  count as "never exposed"): with the sign learnt (showers 2–4) the
+  conditioned rover spends 1.86 steps per shower out of shelter under falling
+  meteors against 2.61 for the innate response only (−28%, p = 0.016 after
+  Holm), and 1.6 steps in shelter per false alarm against 3.0 for the fixed
+  fuzzy rule (p < 0.001). After extinction the advantage is gone (3.9 vs
+  3.5, n.s.), as expected. The fuzzy rule shelters at every sign and is the
+  least exposed (1.3, n.s. against the conditioned rover); conditioning buys
+  almost the same protection while learning to ignore a sign that stopped
+  predicting showers. Damage per shower (3.3 vs 3.6) depends on rare direct
+  hits and does not differ significantly at n = 60.
+- **Measures:** `meteor_hits`, `damage_during_shower`, `shelter_steps`,
+  `false_alarm_shelter_steps`, `exposed_shower_steps` (steps out of shelter
+  with meteors within reach, at the position after the move); in the study
+  also per event faced: `exposed_shower_k`, `damage_per_shower`,
+  `shelter_per_false_alarm`, `cue_association_final`, `paired_trials`,
+  `unpaired_trials` (rover and episode metrics, `episode.json`, the viewer
+  snapshot).
+
 ### Other mechanics
 
 - **Overturn:** with probability 70% (`overturn_recovery_probability`) the rover
@@ -761,18 +890,19 @@ in git.
 | Path | Contents |
 |---|---|
 | `config/config.py` | All parameters, validation, JSON round-trip, config hash. |
-| `src/environment/` | `terrain.py` (terrain classes and effects), `traction.py` (P3-AT traction, Wang et al. 2015), `real_maps.py` (windows of the real maps, slopes, shadow, dust), `gpkg.py` (GeoPackage reader and rasterizer). |
+| `config/cli.py` | Command-line flags of meteor showers and conditioned fear (shared by `server` and `simulate`). |
+| `src/environment/` | `events.py` (meteor showers: warning, shower, impacts, false alarms), `terrain.py` (terrain classes and effects), `traction.py` (P3-AT traction, Wang et al. 2015), `real_maps.py` (windows of the real maps, slopes, shadow, dust), `gpkg.py` (GeoPackage reader and rasterizer). |
 | `real_maps/` | Source maps (`jezoro_simplified.gpkg`, `atakama_better.zip`) and their 10 m class rasters (`mars.npz`, `atacama.npz`). |
 | `src/agents/` | `rover.py` (Pioneer rover: sensors, short-term memory, imprinting, recovery, sand, charging), `homeostat.py`, `fear.py`, specification notes `instruction.md`, `rover_moving_instruction.md`. |
-| `src/navigation/` | `strategies.py` (`online`, `emotional`, `fuzzy`, `swarm_emotional`), `exploration.py` (nearest unseen terrain), `fuzzy.py` (fuzzy rules), `planning.py` (A* used by the swarm to regroup), `costs.py` (risk-sensitive route cost), `energy.py` (drive to charge), `observation.py`, `board.py`, `registry.py`, `types.py`, `scaffold.py` (non-scientific walker). |
+| `src/navigation/` | `strategies.py` (`online`, `emotional`, `fuzzy`, `swarm_emotional`), `exploration.py` (nearest unseen terrain), `fuzzy.py` (fuzzy rules), `planning.py` (A* used by the swarm to regroup), `costs.py` (risk-sensitive route cost), `energy.py` (drive to charge), `shelter.py` (shelter cells and the way to them), `observation.py`, `board.py`, `registry.py`, `types.py`, `scaffold.py` (non-scientific walker). |
 | `src/communication/` | `radio.py` (packets), `swarm.py` (broadcast and delivery). |
 | `src/model/` | `model.py` (Mesa `HexMultiGrid` model, spawning, multi-leg goals, termination), `types.py` (hex geometry). |
 | `src/simulation/session.py` | JSON snapshots for the viewer and headless runs. |
 | `src/analytics/` | `validation.py` (checks of `validate`), `metrics.py`, `analysis_plots.py` (figures of `analyze`), `study_plots.py` (figures of `study`), `benchmark.py`, `plots.py`, `reporting.py`, `results.py` (batch pipeline). |
 | `root/` | `analyze.py` (main experiment), `study.py` (held-out study), `validate.py` (`validate`), `tune.py` (`tune`), `run.py` (`simulate`), `batch_run.py` (`batch-run`). |
-| `server/` | `server.py`, `simulation_runtime.py`, `terrain_data.py`, `index.html`, `styles.css`, `js/` (Three.js scene, terrain, rover models, panels), `textures/`, `models/`. |
+| `server/` | `server.py`, `simulation_runtime.py`, `terrain_data.py`, `index.html`, `styles.css`, `js/` (Three.js scene, terrain, rover models, panels; `simulation/EnvironmentLayer.js` draws the sky sign and the impacts of the Python simulation), `textures/`, `models/`. |
 | `show_map.py` | Terrain preview (`show_map`). |
-| `tests/` | 112 tests in 19 files, including `test_real_maps_and_traction.py` (maps, rasterizer, traction, sand and dust), `test_paper_mechanisms.py`, `test_swarm_exploration.py`, `test_navigation_loops.py`, `test_exploration_fuzzy.py` and `test_risk_and_graded_fear.py`. |
+| `tests/` | 246 tests in 29 files, including `test_meteor_events.py`, `test_sky_signal.py`, `test_conditioned_fear.py`, `test_conditioned_fear_behavior.py`, `test_conditioning_scenario.py`, `test_regression_baseline.py`, `test_real_maps_and_traction.py` (maps, rasterizer, traction, sand and dust), `test_paper_mechanisms.py`, `test_swarm_exploration.py`, `test_navigation_loops.py`, `test_exploration_fuzzy.py` and `test_risk_and_graded_fear.py`. |
 
 Rover statuses shown in the viewer: `active`, `charging`, `recovering`,
 `digging_out`, `overturned`, `destroyed`, `goal_reached`.
@@ -816,6 +946,10 @@ Rover statuses shown in the viewer: `active`, `charging`, `recovering`,
   higher survival.
 - The papers motivate the mechanism; their percentages are not claimed to be
   reproduced exactly.
+- Meteor showers are an illustrative extension: warning length, impact
+  rate, damage and shelter protection are model values, not measured.
+  Impacts do not leave craters (the map stays static), and the hazard
+  scenarios of the 3D panel stay a separate display.
 - The viewer loads Three.js from a CDN and needs WebGL.
 
 ## References

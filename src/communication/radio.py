@@ -18,6 +18,11 @@ class RadioPacket:
     intensity: float
     sender_id: int
     created_at: int
+    # "terrain": fear of a terrain signature; "cue": conditioned fear of a
+    # warning sign in the sky (the intensity is the sender's association).
+    kind: str = "terrain"
+    # Sky event a "cue" packet comes from (one association step per event).
+    event: int | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -26,8 +31,8 @@ class RadioPacket:
         object.__setattr__(self, "intensity", clamp(self.intensity, 0.0, 1.0))
 
     @property
-    def key(self) -> tuple[int, int, RGB]:
-        return (self.sender_id, self.created_at, self.signature)
+    def key(self) -> tuple[int, int, RGB, str]:
+        return (self.sender_id, self.created_at, self.signature, self.kind)
 
 
 class RadioModule:
@@ -58,7 +63,13 @@ class RadioModule:
         ]
 
     def create_packet(
-        self, sender, signature: RGB, position: Position, intensity: float
+        self,
+        sender,
+        signature: RGB,
+        position: Position,
+        intensity: float,
+        kind: str = "terrain",
+        event: int | None = None,
     ) -> RadioPacket:
         return RadioPacket(
             signature=signature,
@@ -66,6 +77,8 @@ class RadioModule:
             intensity=intensity,
             sender_id=sender.unique_id,
             created_at=self.model.step_count,
+            kind=kind,
+            event=event,
         )
 
 

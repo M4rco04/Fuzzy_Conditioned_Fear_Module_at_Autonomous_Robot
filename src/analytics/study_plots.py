@@ -163,5 +163,40 @@ def plot_noise(rates: pd.DataFrame, path: Path) -> Path:
     return _save(fig, path)
 
 
-__all__ = ["plot_ablation", "plot_noise", "plot_sensitivity", "plot_swarm_controls"]
+def plot_conditioning(rates: pd.DataFrame, curve: pd.DataFrame, meteor, path: Path) -> Path:
+    """Association curve with the protocol marked, and the shower damage."""
+
+    _style()
+    fig, axes = plt.subplots(1, 2, figsize=(13, 4.4), gridspec_kw={"width_ratios": [1.6, 1]})
+    axis = axes[0]
+    for start in meteor.schedule:
+        shower = start + meteor.warning_steps
+        axis.axvspan(shower, shower + meteor.duration_steps, color=TEXT_MUTED, alpha=0.25, lw=0)
+    for start in meteor.false_alarm_schedule:
+        axis.axvline(start, color=TEXT_MUTED, lw=1, ls=":")
+    for condition in dict.fromkeys(curve["condition"]):
+        sub = curve[curve["condition"] == condition].sort_values("step")
+        if sub["mean"].max() <= 0:
+            continue  # never learns (plain, fuzzy rules, conditioning off)
+        color = _family_color(condition)
+        axis.plot(sub["step"], sub["mean"], color=color, lw=2, label=condition)
+        axis.fill_between(sub["step"], sub["mean"] - 1.96 * sub["sem"], sub["mean"] + 1.96 * sub["sem"],
+                          color=color, alpha=0.15, lw=0)
+    axis.set_ylim(0, 1.05)
+    axis.set_xlabel("Step (grey bands: showers; dotted: sign without a shower)")
+    axis.set_title("Association V with the sky sign", loc="left")
+    axis.grid(alpha=0.5)
+    axis.legend(frameon=False, loc="upper right")
+    labels = list(rates["condition"])
+    values = rates["exposed_learnt_mean"].to_numpy(float)
+    sem = rates["exposed_learnt_sem"].fillna(0).to_numpy(float)
+    _bars(axes[1], labels, values, values - 1.96 * sem, values + 1.96 * sem,
+          [_family_color(c) for c in labels], percent=False, horizontal=True)
+    axes[1].set_title("Steps out of shelter under falling meteors, per shower\n(sign learnt)", loc="left")
+    fig.suptitle("Conditioned fear of the sky sign (band and bars = 95% CI)", x=0.01, ha="left", fontsize=11)
+    fig.tight_layout()
+    return _save(fig, path)
+
+
+__all__ = ["plot_ablation", "plot_conditioning", "plot_noise", "plot_sensitivity", "plot_swarm_controls"]
 

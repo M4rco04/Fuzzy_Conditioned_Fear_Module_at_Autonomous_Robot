@@ -10,7 +10,10 @@ from src.model.model import MarsSimulation
 def terrain_payload_from_model(model: MarsSimulation) -> dict[str, Any]:
     """Serialize the model's terrain using the existing API contract."""
 
+    from src.navigation.shelter import is_shelter
+
     cells: list[dict[str, Any]] = []
+    shelters: list[list[int]] = []
     for x in range(model.grid.width):
         for y in range(model.grid.height):
             terrain = model.terrain_at((x, y))
@@ -26,10 +29,15 @@ def terrain_payload_from_model(model: MarsSimulation) -> dict[str, Any]:
                     "slope": float(terrain.slope),
                 }
             )
+            if is_shelter(model, (x, y)):
+                shelters.append([x, y])
     return {
         "width": model.grid.width,
         "height": model.grid.height,
         "cells": cells,
+        # Cells that shelter a rover from meteors (safe regolith next to
+        # boulders or a steep wall); static, so sent once with the terrain.
+        "shelters": shelters,
     }
 
 
