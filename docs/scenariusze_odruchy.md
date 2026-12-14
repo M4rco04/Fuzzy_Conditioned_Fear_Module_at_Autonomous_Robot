@@ -1,71 +1,174 @@
-# Scenariusze zagrożeń oparte na modelu automatyzacji (Bielecki 2014)
+# Scenariusze zagrożeń oparte na lęku warunkowym (Bielecki 2017, 2025)
 
-Źródło: A. Bielecki, *A Model of Human Activity Automatization as a Basis of
-Artificial Intelligence Systems*, IEEE Trans. Autonomous Mental Development
-6(3), 2014 (`IEEE_odruch-1.pdf`).
+Dziewięć zagrożeń, na które może trafić łazik, opisanych algorytmem lęku warunkowego z dwóch artykułów:
 
-### S1. Deszcz meteorytów ✅
-- **Przebieg:** łazik jedzie po otwartym terenie, wokół spadają bolidy (kratery, odłamki, fala uderzeniowa). Łazik zatrzymuje się, żeby pobrać próbkę. Wtedy jeden bolid leci prosto na niego.
-- **Bodziec:** radar/kamera wykrywa bolid na kursie kolizyjnym, 1,25 s do uderzenia. Unik bokiem zajmuje 0,35 s, więc okno T = 0,90 s.
-- **Poziomy:** moduł kognitywny (1,35 s) nie zdąży i łazik zostaje trafiony; częściowa automatyzacja (0,70 s) robi unik w ostatniej chwili; odruch (≈0,15 s) robi unik z zapasem.
-- **Lęk warunkowy:** ślad lęku w miejscu uderzenia. Zagrożenie jest losowe, więc lęk przypisany do miejsca prawie nic nie daje. Przydaje się dopiero lęk przypisany do *sytuacji*, co jest kierunkiem rozszerzenia modelu.
-- **Symulacja w Pythonie (rozszerzenie):** deszcz jest teraz też zdarzeniem symulacji (`src/environment/events.py`, `--meteors`). Poprzedza go sygnał: zmiana barwy nieba widziana kamerą. Łazik `emotional` uczy się go bać na dwa sposoby: jednoaktowo przy trafieniu meteorem pod sygnałem albo stopniowo wg Rescorli–Wagnera przy każdym deszczu po sygnale. Sygnał bez deszczu wygasza ten lęk. Po wyuczeniu sam sygnał wysyła łazika do schronienia przy głazach albo go spowalnia. `fuzzy` chowa się przy każdym sygnale (odruch bezwarunkowy wstawiony przez projektanta), `online` nie reaguje. Opis w [README](../README.md) (6.10 i 7.5), badanie: `uv run study --parts conditioning`. Animacja scenariusza w panelu 3D pozostaje osobna; bolidy uderzeń z symulacji rysuje `server/js/simulation/EnvironmentLayer.js`.
-- **Wniosek z artykułu:** bodziec jest prosty i częsty w czasie roju, czyli spełnia warunek opłacalności automatyzacji.
+- **2017:** A. Bielecki, M. Bielecka, P. Bielecki, *Conditioned Anxiety Mechanism as a Basis for a Procedure of Control
+  Module of an Autonomous Robot*, ICAISC 2017, LNAI 10246, s. 390–398 ([ICAISC_2017.pdf](../ICAISC_2017.pdf));
+- **2025:** A. Bielecki, R. Bielecki, *Functional properties of the autonomous robot equipped with the model of
+  conditioned anxiety* ([2025_Space_Konf_cor3.docx](../2025_Space_Konf_cor3.docx)).
 
-### S2. Burza piaskowa z wyładowaniami ✅
-- **Przebieg:** niebo ciemnieje, rośnie gęstość optyczna, pojawia się mgła pyłowa i wiatr niesie pył. Ładowanie słoneczne spada do zera, a bateria powoli się rozładowuje. W chmurze pyłu zaczynają się wyładowania elektrostatyczne.
-- **Bodziec:** skok natężenia pola elektrycznego na maszcie i „ognie św. Elma” na antenie, 0,55 s do trafienia.
-- **Reakcja:** odruch odcina magistralę zasilania i opuszcza maszt (tryb bezpieczny).
-- **Poziomy:** tylko odruch zdąży (0,12–0,16 s): elektronika przeżywa, antena jest osmalona. Częściowa automatyzacja (0,70 s) i moduł kognitywny kończą się spaleniem elektroniki.
-- **Lęk warunkowy:** ślad lęku plus podniesiony stres w czasie burzy (poziom emocjonalny).
-- **Wniosek z artykułu:** to przykład, gdzie **odruch bezwarunkowy** zaprojektowany z góry jest konieczny. Za mało jest trafień piorunem, żeby odruch warunkowy zdążył się wytrenować przed pierwszą szkodą. Pasuje to do uwagi z artykułu, że odruchy bezwarunkowe są sensowne tam, gdzie z góry wiadomo, jakie sytuacje są typowe.
+Z artykułów pochodzą algorytm i dwa zagrożenia: sypki piasek (S5) i małe przeszkody uszkadzające pojazd (S9).
+Pozostałych zagrożeń w artykułach nie ma, dobrano je do tego projektu.
 
-### S3. Zawalenie krawędzi wąwozu i upadek ✅
-- **Przebieg:** w terenie zostaje wycięty kręty wąwóz (dno szerokości 3 komórek, ściany ok. 2,5 jednostki). Łazik jedzie wzdłuż krawędzi. Krawędź pod kołami zaczyna się osuwać, odłamki spadają na dno.
-- **Bodziec:** utrata podparcia kół i przechył, 0,45 s do punktu przewrotu.
-- **Poziomy:** odruch cofa łazik na ostatnią pewną komórkę i ten zostaje na krawędzi. Częściowa automatyzacja i moduł kognitywny reagują za późno: łazik zsuwa się, koziołkuje, spada na dno i ląduje na boku.
-- **Lęk warunkowy:** ślad lęku na zawalonej krawędzi, więc w kolejnych przejazdach łazik omija krawędź.
-- **Wniosek z artykułu:** po odruchu bodziec alarmowy włącza z powrotem moduł kognitywny, który przeplanowuje trasę dalej od krawędzi.
+## Algorytm
 
-### S4. Lawina kamienna w wąwozie ✅
-- **Przebieg:** łazik jedzie dnem wąwozu. Słychać dudnienie (drgania kamery), z obu krawędzi odrywają się głazy, staczają po ścianach, odbijają się i zasypują dno.
-- **Bodziec:** sygnał sejsmiczny i pękanie krawędzi, 1,0 s do upadku pierwszych głazów.
-- **Poziomy:** odruch i częściowa automatyzacja wycofują łazik pełnym biegiem wstecz, a gruz blokuje wąwóz przed nim. Moduł kognitywny (1,35 s) nie zdąży i łazik zostaje przygnieciony.
-- **Lęk warunkowy:** ślad lęku na strefie osuwiska. Przejazd jest zablokowany, więc trzeba przeplanować trasę.
-- **Wniosek z artykułu:** to przykład automatyzacji w **złożonej scenie** (ograniczona przestrzeń, wiele obiektów). Artykuł pokazuje, że właśnie w takich warunkach zysk z odruchów jest największy.
+Wszystkich zagrożeń misji nie da się przewidzieć, więc łazik nie dostaje gotowych reakcji, tylko sposób, w jaki sam się
+ich uczy.
+
+**Uczenie się:**
+
+1. Łazik stale czyta receptory (kamery, LIDAR) i trzyma odczyty z ostatnich chwil w pamięci krótkotrwałej.
+2. Śledzi też detektory wewnętrzne: baterię, stan kadłuba i kół, poślizg.
+3. Gdy któryś z nich zgłosi alarm, łazik zapisuje całą zawartość pamięci krótkotrwałej jako nowy wzorzec zagrożenia.
+
+**Reakcja:**
+
+1. Łazik stale porównuje bieżące odczyty z zapisanymi wzorcami.
+2. Gdy są podobne do któregoś z nich, zatrzymuje się i cofa, aż przestaną być podobne.
+3. Potem objeżdża niebezpieczne miejsce i wraca do zadania (2025).
+
+W scenariuszach ważne są trzy cechy tego algorytmu:
+
+- **Wystarczy jedno zdarzenie, ale łazik musi je przeżyć.** Zagrożenie może więc być rzadkie, byle pierwsze spotkanie
+  nie kończyło misji.
+- **Zapisane zostają wszystkie okoliczności,** także przypadkowe, bo po jednym zdarzeniu nie da się oddzielić ważnych od
+  nieważnych. Łazik boi się potem wszystkiego, co podobne, a po wielu zdarzeniach może bać się prawie wszystkiego, jak
+  w ataku paniki (2025).
+- **Najcenniejsze są okoliczności, które poprzedzają zdarzenie** (2017). Dzięki nim łazik wycofuje się, zanim coś mu się
+  stanie.
+
+Jak te kroki działają w symulacji i czym różnią się od artykułów, opisuje [README](../README.md) (2.9 i 7.3–7.5).
+
+## Stan realizacji
+
+| Scenariusz | Pochodzenie zagrożenia | Symulacja w Pythonie | Animacja 3D |
+|---|---|---|---|
+| S1. Deszcz meteorytów | spoza artykułów | działa (`--meteors`) | jest |
+| S2. Burza piaskowa z wyładowaniami | spoza artykułów | tylko pył, bez wyładowań | jest |
+| S3. Osunięcie się krawędzi wąwozu | spoza artykułów | brak | jest |
+| S4. Lawina kamieni w wąwozie | spoza artykułów | brak | jest |
+| S5. Utknięcie w sypkim piasku | artykuł z 2025 | działa | brak |
+| S6. Ugrzęźnięcie w solnisku | spoza artykułów | brak | brak |
+| S7. Zsunięcie się ze stromego zbocza | wzmianka w artykule z 2025 | częściowo | brak |
+| S8. Rozładowanie baterii w głębokim cieniu | spoza artykułów | działa | brak |
+| S9. Uszkodzenie koła na ostrym kamieniu | artykuł z 2017 | działa | brak |
+
+Lęku warunkowego uczą się w symulacji łaziki w trybach `emotional` i `swarm_emotional`.
+
+**Animacje S1–S4 nie pokazują jeszcze lęku warunkowego.** Łazik reaguje w nich według modelu odruchów
+(`server/js/hazards/ReflexController.js`), a lęk jest tylko znacznikiem na ziemi. Ich przerobienie jest w
+[TODO](../TODO.md) (etap 3).
+
+## Scenariusze
+
+Każdy scenariusz jest opisany krokami algorytmu: przebieg pierwszego zdarzenia, **alarm** detektorów wewnętrznych,
+**wzorzec** zapisany z pamięci krótkotrwałej i zachowanie łazika **następnym razem**, gdy okoliczności się powtórzą.
+
+### S1. Deszcz meteorytów
+
+- **Przebieg:** niebo zmienia barwę, a po chwili wokół łazika spadają bolidy. Jeden z nich albo jego odłamki trafiają w
+  łazika.
+- **Alarm:** nagłe uszkodzenie kadłuba.
+- **Wzorzec:** zmieniona barwa nieba tuż przed uderzeniem. Samo miejsce niewiele mówi, bo meteoryty spadają losowo.
+- **Następnym razem:** już zmiana barwy nieba sprawia, że łazik przerywa jazdę i jedzie do schronienia przy głazach lub
+  stromej ścianie.
+- **Artykuły:** podobny przykład podaje artykuł z 2017: zwierzę, które na polu zaatakował drapieżny ptak, unika potem
+  otwartych przestrzeni.
+- **Symulacja:** działa. Łazik uczy się też stopniowo: każdy deszcz po sygnale wzmacnia lęk, nawet gdy nic w niego nie
+  trafi (artykuł z 2025 opisuje takie warunkowanie dla bodźców, które nie zagrażają agentowi). Sygnał bez deszczu
+  osłabia lęk; tego wygaszania w artykułach nie ma. Szczegóły: [README](../README.md) (6.10 i 7.5), badanie:
+  `uv run study --parts conditioning`.
+
+### S2. Burza piaskowa z wyładowaniami
+
+- **Przebieg:** niebo ciemnieje, pył gęstnieje, ładowanie słoneczne słabnie. W chmurze pyłu rośnie pole elektryczne, aż
+  wyładowanie trafia w maszt.
+- **Alarm:** uszkodzona elektronika i nagła utrata energii.
+- **Wzorzec:** ciemniejące niebo, gęsty pył, słabnące ładowanie i pole elektryczne rosnące na maszcie.
+- **Następnym razem:** łazik wycofuje się, gdy niebo ciemnieje i przybywa pyłu, czyli na długo przed wyładowaniem. Jeśli
+  burza objęła całą okolicę, cofanie nie zmieni okoliczności, więc łazik staje, opuszcza maszt i czeka. To
+  rozszerzenie algorytmu.
+- **Uwaga:** wyładowania są rzadkie, ale lękowi warunkowemu to nie przeszkadza: wystarczy jedno, jeśli elektronika je
+  przetrwa.
+- **Symulacja:** burza pyłowa (`DustStorm`) jest nieruchomym obszarem, który skraca zasięg kamer i osłabia ładowanie.
+  Wyładowań, pola elektrycznego i stanu elektroniki nie ma.
+
+### S3. Osunięcie się krawędzi wąwozu
+
+- **Przebieg:** łazik jedzie wzdłuż wąwozu. Krawędź pod kołami osuwa się, łazik spada na dno i się przewraca.
+- **Alarm:** gwałtowny przechył, a po upadku uszkodzenie kadłuba i kół.
+- **Wzorzec:** jazda tuż przy krawędzi: brak gruntu po jednej stronie, wygląd skraju i narastający przechył.
+- **Następnym razem:** gdy odczyty znów wskazują na bliskość krawędzi, łazik cofa się od niej i prowadzi trasę dalej od
+  skraju. Boi się każdej podobnej krawędzi, nie tylko tej, która się osunęła.
+- **Symulacja:** osunięcia nie ma. Na mapie z wąwozami (`--map procedural --gorges`) ściany są stromymi zboczami, na
+  których łazik może się wywrócić, i tego już się uczy.
+
+### S4. Lawina kamieni w wąwozie
+
+- **Przebieg:** łazik jedzie dnem wąwozu. Grunt drży, z krawędzi odrywają się głazy, staczają po ścianach, uderzają w
+  łazika i zasypują przejazd.
+- **Alarm:** uszkodzenie kadłuba.
+- **Wzorzec:** ciasne przejście między ścianami, cień na dnie i drgania gruntu tuż przed lawiną.
+- **Następnym razem:** gdy w wąwozie zaczyna drżeć grunt, łazik od razu wycofuje się drogą, którą przyjechał. Po jednym
+  zdarzeniu boi się też samych ciasnych miejsc, więc może omijać wąwozy, w których nic mu nie grozi.
+- **Artykuły:** artykuł z 2017 objaśnia lęk na podobnym przykładzie: zwierzę, które drapieżnik zaatakował w ciasnym
+  wąwozie, powinno potem unikać ciasnych miejsc.
+- **Symulacja:** brak.
 
 ### S5. Utknięcie w sypkim piasku
-- **Przebieg:** łazik wjeżdża na wydmę lub zasypany lej (LooseSand). Poślizg kół rośnie powyżej 60%, prędkość spada do zera, koła się zakopują.
-- **Bodziec:** poślizg (różnica między obrotami kół a odometrią wizualną) i wzrost prądu silników.
-- **Reakcja:** odruch zatrzymuje napęd, zanim koła się zakopią, i cofa łazik po własnych śladach. Reakcja kognitywna to analiza mapy i manewr „wahadłowy”.
-- **Okno:** 2–4 s. Odruch nie musi być bardzo szybki, ale musi zadziałać przed zakopaniem osi.
-- **Lęk warunkowy:** utrwalenie lęku przed teksturą „rippled sand”. To dobry kandydat na odruch warunkowy, bo zdarza się często.
-- **3D (propozycja):** cząstki piasku spod kół, łazik opadający o 0,1 i obracające się w miejscu koła.
 
-### S6. Ugrzęźnięcie w bagnie / solnisku (Atakama)
-- **Przebieg:** po rzadkim deszczu solnisko (salar) mięknie, a skorupa solna pęka pod kołami.
-- **Bodziec:** nagły spadek nośności i przechył do przodu.
-- **Reakcja:** natychmiastowe cofnięcie (odruch) albo próba przejazdu z większą prędkością (decyzja kognitywna, ryzykowna).
-- **Lęk warunkowy:** lęk przed jasną, gładką powierzchnią po opadzie. To kontekst z dwoma bodźcami (kolor plus wilgotność), czyli przykład złożonej struktury, którą automatyzacja upraszcza.
-- Odwołanie do artykułu: „marsh terrain” w scenie *hard* (Fig. 10). W tej scenie odruchy warunkowe pokonały bezwarunkowe.
+- **Przebieg:** łazik wjeżdża w sypki piasek. Koła buksują i się zakopują, a prędkość spada prawie do zera.
+- **Alarm:** spadek prędkości mimo stałego napędu i większe zużycie energii.
+- **Wzorzec:** barwa podłoża przed łazikiem, odczytana przednią kamerą.
+- **Następnym razem:** na widok podobnej barwy łazik zatrzymuje się, cofa i objeżdża piasek.
+- **Artykuły:** to eksperyment z artykułu z 2025, wzorowany na łaziku Spirit, który w 2009 roku ugrzązł w piasku na
+  Marsie. Robot z lękiem warunkowym ukończył 23 z 30 misji (77%), robot bez niego 10 z 30 (33%).
+- **Symulacja:** działa (`LooseSand`). Słabiej zapamiętany zostaje także teren, po którym łazik jechał tuż przedtem.
+- **Animacja (propozycja):** piasek wylatujący spod kół, koła obracające się w miejscu i łazik zapadający się o 0,1
+  jednostki sceny.
 
-### S7. Zsunięcie się po ostrym zboczu
-- **Przebieg:** trawers zbocza 25–35°. Sypka warstwa zaczyna się zsuwać i łazik przesuwa się bokiem w dół.
-- **Bodziec:** boczny poślizg i przechył powyżej progu.
-- **Reakcja:** odruch skręca przodem w dół stoku (ustawienie wzdłuż linii spadku), co zapobiega przewrotowi. Reakcja kognitywna zatrzymuje łazik i oblicza manewr.
-- **Okno:** 0,6–1,0 s.
-- **Lęk warunkowy:** lęk przed nachyleniem > α_safe w połączeniu z teksturą piasku.
+### S6. Ugrzęźnięcie w solnisku (Atakama)
 
-### S8. Uwięzienie w głębokim cieniu i rozładowanie baterii
-- **Przebieg:** łazik wjeżdża do krateru po stronie zacienionej (DeepShadow). Panele nie ładują, a zjazd był łatwy, ale podjazd na stromej ścianie zużywa więcej energii niż jest w baterii.
-- **Bodziec:** bilans energii (prognoza zużycia na powrót > stan baterii minus rezerwa) przy braku ładowania.
-- **Reakcja:** to zagrożenie powolne, więc moduł kognitywny zdąży. Odruch ma jednak sens jako **bezpiecznik**: przy spadku do progu następuje natychmiastowy zwrot do ostatniej oświetlonej komórki, bez czekania na planer.
-- **Lęk warunkowy:** lęk przed wjazdem do cienia przy baterii < 50% (lęk zależny od stanu wewnętrznego, czyli homeostatu).
-- **Uwaga z artykułu:** tu automatyzacja **się nie opłaca**. Zdarzenie jest rzadkie i złożone (zależy od wielu czynników), więc według IMT globalne zachowania nie podlegają automatyzacji.
+- **Przebieg:** po rzadkim deszczu solnisko mięknie. Skorupa solna pęka pod kołami i łazik zapada się przodem.
+- **Alarm:** taki jak w S5, a do tego nagły przechył do przodu.
+- **Wzorzec:** jasna, gładka powierzchnia i wilgoć po deszczu.
+- **Następnym razem:** łazik cofa się przed jasną, gładką powierzchnią i objeżdża solnisko.
+- **Uwaga:** groźne jest dopiero połączenie obu cech, ale jedno zdarzenie tego nie pokazuje. Łazik boi się więc także
+  suchego solniska, po którym mógłby przejechać.
+- **Symulacja:** brak; nie ma takiej klasy terenu ani opadów.
 
-### S9. Uszkodzenie koła na kamieniu
-- **Przebieg:** wjazd na ostry kamień lub graniaste pole głazów (Ventifacts). Skok momentu na kole i pęknięcie bieżnika.
-- **Bodziec:** skok prądu silnika koła i uderzenie zarejestrowane przez IMU.
-- **Reakcja:** odruch natychmiast zmniejsza moment (jak odruch cofnięcia ręki). Moduł kognitywny planuje objazd.
-- **Okno:** 0,3 s. Po tym czasie bieżnik pęka.
-- **Lęk warunkowy:** lęk przed teksturą „ventifacts”, który obniża dopuszczalną prędkość.
+### S7. Zsunięcie się ze stromego zbocza
+
+- **Przebieg:** łazik jedzie w poprzek zbocza o nachyleniu 25–35°. Sypka warstwa rusza, łazik zsuwa się bokiem i może
+  się wywrócić.
+- **Alarm:** boczny poślizg i przechył, a po wywrotce uszkodzenie kadłuba i kół.
+- **Wzorzec:** nachylenie i barwa podłoża.
+- **Następnym razem:** łazik nie wjeżdża na podobne zbocze, a z takiego, na którym już jest, wycofuje się po własnych
+  śladach.
+- **Artykuły:** artykuł z 2025 wymienia śliskie podłoże na stromym zboczu jako typowy problem łazików kołowych.
+- **Symulacja:** częściowo. Na stromym zboczu (`SteepSlope`) łazik może się wywrócić, a na pochyłym piasku łatwiej
+  grzęźnie. Zsuwania się bokiem nie ma, a wzorcem jest sama barwa.
+
+### S8. Rozładowanie baterii w głębokim cieniu
+
+- **Przebieg:** łazik zjeżdża w zacienioną część krateru. Panele nie ładują, zimno przyspiesza rozładowanie, a podjazd z
+  powrotem kosztuje więcej energii niż zjazd.
+- **Alarm:** zaburzona homeostaza, czyli szybki spadek baterii, a potem uszkodzenia od zimna. Artykuł z 2017 wymienia
+  kłopoty z homeostazą wśród oznak zagrożenia.
+- **Wzorzec:** ciemny obraz z kamer i brak ładowania.
+- **Następnym razem:** gdy robi się podobnie ciemno, łazik zawraca i cofa się, aż znajdzie się w świetle.
+- **Uwaga:** to zagrożenie powolne, bez jednej chwili, w której coś się psuje. Symulacja sumuje więc małe straty i
+  zgłasza alarm, gdy przekroczą próg. Tego też nie ma w artykułach.
+- **Symulacja:** działa (`DeepShadow`).
+
+### S9. Uszkodzenie koła na ostrym kamieniu
+
+- **Przebieg:** łazik wjeżdża na pole ostrych kamieni, których LIDAR nie widzi. Kamień rozcina bieżnik.
+- **Alarm:** uszkodzenie koła.
+- **Wzorzec:** wygląd podłoża, które kamera widziała tuż przed uszkodzeniem.
+- **Następnym razem:** na widok podobnych kamieni łazik cofa się i szuka objazdu.
+- **Artykuły:** odpowiada eksperymentowi z artykułu z 2017. Małych przeszkód nie widział LIDAR, tylko osobny czujnik, a
+  robot nie wiedział z góry, że są groźne: dwa najechania go uszkadzały, trzecie niszczyło. Musiał sam skojarzyć
+  wykrycie przeszkody z uszkodzeniem kilka sekund później. Robot z lękiem warunkowym zawiódł w 3 z 11 prób (27%), robot
+  bez niego w 7 z 12 (58%).
+- **Symulacja:** działa (`Ventifacts`).
