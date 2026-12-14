@@ -45,6 +45,20 @@ def test_gorge_determinism_variation_and_disabled_hash():
     assert restored.config_hash() == base.config_hash()
 
 
+@pytest.mark.parametrize(
+    ("size", "seed", "extent"),
+    [(20, 0, "full"), (50, 17, "full"), (50, 29, "partial"), (50, 34, "full")],
+)
+def test_a_layout_that_cannot_be_finished_is_replaced_by_the_next_one(size, seed, extent):
+    first, second = (
+        make_gorge(seed, size, size, procedural_gorge_extent=extent)._procedural_generator
+        for _ in range(2)
+    )
+    assert first.gorge_report["layout_attempts"] > 1
+    assert np.array_equal(first.final_height_m, second.final_height_m)
+    assert np.array_equal(first.gorge_layout.role, second.gorge_layout.role)
+
+
 def test_disabled_procedural_output_matches_pre_gorge_baseline():
     config = SimulationConfig(
         width=50,

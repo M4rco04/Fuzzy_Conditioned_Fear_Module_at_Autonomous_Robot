@@ -50,7 +50,7 @@ except ImportError:
                 frequency *= 2.0
             return value / amplitude_sum
 
-from src.environment.gorge_heights import compose_gorge_heights
+from src.environment.gorge_heights import GorgeLayoutError, compose_gorge_heights
 from src.environment.gorges import (
     ELEVATION_UNIT_M,
     GorgeParams,
@@ -68,6 +68,9 @@ from src.environment.terrain import (
     SteepSlope,
     Ventifacts,
 )
+
+# Gorge layouts tried for one seed before the generator gives up.
+GORGE_LAYOUT_ATTEMPTS = 20
 
 
 class MarsMapGenerator:
@@ -357,26 +360,36 @@ class MarsMapGenerator:
                 ramp_width=self.gorge_ramp_width,
                 ramp_geometry=self.gorge_ramp_geometry,
             )
-            if not hasattr(self, "gorge_layout") or self.gorge_layout is None:
-                self.gorge_layout = build_gorge_layout(
-                    self.width,
-                    self.height,
-                    params,
-                    self.gorge_rng,
-                    gorges_neighbours,
-                    self.gorge_noise,
-                    d=self.cell_m,
-                )
-
-            layout = self.gorge_layout
             self._base_slope = np.array(raw_slope, copy=True)
-            final_height_m, raw_slope = compose_gorge_heights(
-                self,
-                layout,
-                self.base_elevation,
-                depth_m,
-                scaled_wall_thickness,
-            )
+            # Some layouts cannot be finished: two ramps side by side end at different
+            # heights, or a plateau has no room for a ramp. The next layout continues
+            # the random stream of the seed, so a seed still gives one map.
+            for attempt in range(1, GORGE_LAYOUT_ATTEMPTS + 1):
+                if getattr(self, "gorge_layout", None) is None:
+                    self.gorge_layout = build_gorge_layout(
+                        self.width,
+                        self.height,
+                        params,
+                        self.gorge_rng,
+                        gorges_neighbours,
+                        self.gorge_noise,
+                        d=self.cell_m,
+                    )
+                layout = self.gorge_layout
+                try:
+                    final_height_m, raw_slope = compose_gorge_heights(
+                        self,
+                        layout,
+                        self.base_elevation,
+                        depth_m,
+                        scaled_wall_thickness,
+                    )
+                    break
+                except GorgeLayoutError:
+                    if attempt == GORGE_LAYOUT_ATTEMPTS:
+                        raise
+                    self.gorge_layout = None
+            layout.report["layout_attempts"] = attempt
             self.final_height_m = np.array(final_height_m, copy=True, dtype=np.float64)
             self.gorge_delta_m = self.final_height_m - (
                 self.base_elevation * ELEVATION_UNIT_M

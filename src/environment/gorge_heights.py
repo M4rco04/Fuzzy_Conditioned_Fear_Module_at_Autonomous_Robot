@@ -10,6 +10,10 @@ import numpy as np
 from src.environment.gorges import GorgeLayout, hex_cartesian
 
 
+class GorgeLayoutError(RuntimeError):
+    """The layout cannot be finished, e.g. a plateau has no room for a ramp."""
+
+
 def _find_ramp_path(
     generator,
     role: np.ndarray,
@@ -92,7 +96,7 @@ def _ramp_paths(
         and any(role[nx, ny] == 1 for nx, ny in generator._neighbours(x, y))
     ]
     if not floor_boundary:
-        raise RuntimeError("Gorge layout has no floor-to-wall boundary")
+        raise GorgeLayoutError("Gorge layout has no floor-to-wall boundary")
 
     paths: list[list[tuple[int, int]]] = []
     used_feet: set[tuple[int, int]] = set()
@@ -336,7 +340,7 @@ def compose_gorge_heights(
         if role[x, y] == 1
     ]
     if not floor_positions or not wall_positions:
-        raise RuntimeError("Gorge layout must contain floor and wall cells")
+        raise GorgeLayoutError("Gorge layout must contain floor and wall cells")
 
     wall_slope = max(30.0, min(42.0, generator.gorge_wall_slope_deg))
     minimum_depth = (wall_thickness + 1) * generator.cell_m * math.tan(
@@ -436,7 +440,7 @@ def compose_gorge_heights(
             if not changed:
                 converged = True
                 return
-        raise RuntimeError("Gorge slope limiter did not converge")
+        raise GorgeLayoutError("Gorge slope limiter did not converge")
 
     def fix_roles() -> None:
         for x in range(generator.width):
@@ -521,14 +525,14 @@ def compose_gorge_heights(
             repair_diagnostics,
         )
         if path is None:
-            raise RuntimeError(
+            raise GorgeLayoutError(
                 f"Could not add a bounded ramp to plateau region "
                 f"{missing_regions[0]}: {repair_diagnostics}"
             )
         foot_height = float(height_m[path[0]])
         exit_height = float(height_m[path[-1]])
         if exit_height <= foot_height:
-            raise RuntimeError("Repaired ramp exit must be above its floor foot")
+            raise GorgeLayoutError("Repaired ramp exit must be above its floor foot")
         for index, (x, y) in enumerate(path[1:-1], start=1):
             fraction = index / (len(path) - 1)
             height_m[x, y] = foot_height + (exit_height - foot_height) * fraction
@@ -543,7 +547,7 @@ def compose_gorge_heights(
         fix_roles()
         region_id = find_regions()
     else:
-        raise RuntimeError("Could not cover every plateau region with a ramp")
+        raise GorgeLayoutError("Could not cover every plateau region with a ramp")
     layout.region_id = region_id
     layout.limiter_flanks = limiter_flanks
     ramp_path_indices = {
@@ -567,7 +571,7 @@ def compose_gorge_heights(
             max_edge[1]
         )
         edge_path = paths[edge_ramp_index[0]] if edge_ramp_index else None
-        raise RuntimeError(
+        raise GorgeLayoutError(
             f"Gorge slope limiter left a {max_difference:.6f} m step "
             f"between {max_edge}: "
             f"heights={height_m[max_edge[0][0], max_edge[0][1]]:.6f},"
@@ -583,10 +587,10 @@ def compose_gorge_heights(
     height_shift_m = floor_minimum
     height_m -= height_shift_m
     if height_m.min() < -1e-9:
-        raise RuntimeError("Gorge heights must be non-negative after shifting")
+        raise GorgeLayoutError("Gorge heights must be non-negative after shifting")
     minimum_positions = np.argwhere(np.abs(height_m) <= 1e-9)
     if not any(role[int(x), int(y)] == 2 for x, y in minimum_positions):
-        raise RuntimeError("Gorge global minimum must lie on a floor cell")
+        raise GorgeLayoutError("Gorge global minimum must lie on a floor cell")
 
     slope = np.array(generator._base_slope, copy=True)
     for x in range(generator.width):
