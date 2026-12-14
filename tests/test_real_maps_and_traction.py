@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import math
+from collections import deque
 
 import numpy as np
 import pytest
 
 from config.config import SimulationConfig
+from src.environment.generator import MarsMapGenerator
 from src.environment.gpkg import rasterize_rings
 from src.environment.real_maps import (
     BOULDER,
@@ -117,6 +119,157 @@ def test_flat_regolith_drain_is_unchanged():
 
 
 # -- real maps -----------------------------------------------------------------
+def test_procedural_generator_is_deterministic_and_populates_the_model():
+    first = MarsMapGenerator(12, 12, seed=7)
+    second = MarsMapGenerator(12, 12, seed=7)
+    elevation_a, slope_a = first.generate_topography()
+    elevation_b, slope_b = second.generate_topography()
+    assert np.array_equal(elevation_a, elevation_b)
+    assert np.array_equal(slope_a, slope_b)
+
+    model = MarsSimulation(
+        SimulationConfig(width=12, height=12, num_rovers=0, seed=7, map_source="procedural")
+    )
+    assert model.map_info["map"] == "procedural"
+    assert len(model._terrain_by_pos) == 144
+
+    other = MarsSimulation(
+        SimulationConfig(
+            width=12,
+            height=12,
+            num_rovers=0,
+            seed=8,
+            map_source="procedural",
+        )
+    )
+    assert model.map_info["seed"] == 7
+    assert other.map_info["seed"] == 8
+    assert any(
+        type(model._terrain_by_pos[position]).__name__
+        != type(other._terrain_by_pos[position]).__name__
+        for position in model._terrain_by_pos
+    )
+
+
+def test_procedural_maps_are_varied_traversable_and_bounded():
+    terrain_names = set()
+    terrain_totals = {name: 0 for name in (
+        "SafeRegolith",
+        "Boulders",
+        "LooseSand",
+        "Ventifacts",
+        "SteepSlope",
+        "DeepShadow",
+        "DustStorm",
+    )}
+    seed_percentages = []
+    for seed in range(12):
+        model = MarsSimulation(
+            SimulationConfig(
+                width=50,
+                height=50,
+                num_rovers=0,
+                seed=seed,
+                map_source="procedural",
+            )
+        )
+        layout = model._terrain_by_pos
+        classes = [type(patch).__name__ for patch in layout.values()]
+        counts = {name: classes.count(name) for name in set(classes)}
+        total = len(classes)
+
+        terrain_names.update(counts)
+        safe = counts.get("SafeRegolith", 0) / total
+        blocked = sum(
+            count
+            for name, count in counts.items()
+            if name == "Boulders"
+        ) / total
+        assert 0.40 <= safe <= 0.48
+        assert blocked <= 0.18
+        for name in terrain_totals:
+            terrain_totals[name] += counts.get(name, 0) / total
+        seed_percentages.append({
+            name: round(counts.get(name, 0) / total * 100.0, 1)
+            for name in terrain_totals
+        })
+
+        elevations = [patch.elevation for patch in layout.values()]
+        slopes = [patch.slope for patch in layout.values()]
+        assert min(elevations) >= -1.51
+        assert max(elevations) <= 1.51
+        assert min(slopes) >= 0.0
+        assert max(slopes) <= 42.0
+
+        blocked_mask = {
+            position
+            for position, patch in layout.items()
+            if not patch.traversable
+        }
+
+        def connected_crossing(start_left, blocked=blocked_mask):
+            if start_left:
+                starts = [(0, y) for y in range(50) if (0, y) not in blocked]
+                goals = {(49, y) for y in range(50)}
+            else:
+                starts = [(x, 0) for x in range(50) if (x, 0) not in blocked]
+                goals = {(x, 49) for x in range(50)}
+            seen = set(starts)
+            queue = deque(starts)
+            while queue:
+                x, y = queue.popleft()
+                if (x, y) in goals:
+                    return True
+                for dx, dy in (
+                    (-1, 0),
+                    (1, 0),
+                    (0, -1),
+                    (0, 1),
+                    (-1, -1),
+                    (1, -1),
+                ):
+                    nx, ny = x + dx, y + dy
+                    if (
+                        0 <= nx < 50
+                        and 0 <= ny < 50
+                        and (nx, ny) not in blocked
+                        and (nx, ny) not in seen
+                    ):
+                        seen.add((nx, ny))
+                        queue.append((nx, ny))
+            return False
+
+        assert connected_crossing(True)
+        assert connected_crossing(False)
+
+    assert terrain_names >= {
+        "SafeRegolith",
+        "Boulders",
+        "LooseSand",
+        "Ventifacts",
+        "SteepSlope",
+        "DeepShadow",
+        "DustStorm",
+    }
+    average = {
+        name: terrain_totals[name] / 12
+        for name in terrain_totals
+    }
+    assert 0.40 <= average["SafeRegolith"] <= 0.48
+    assert average["LooseSand"] <= 0.12
+    assert average["Ventifacts"] >= 0.15
+    assert average["Boulders"] >= 0.09
+    assert average["SteepSlope"] >= 0.07
+    assert average["DeepShadow"] >= 0.02
+    print("Procedural seed terrain percentages:")
+    for seed, percentages in enumerate(seed_percentages):
+        print(seed, percentages)
+    print("12-seed average:", {
+        name: round(value * 100.0, 1)
+        for name, value in average.items()
+    })
+
+
 @pytest.mark.parametrize("key", ["mars", "atacama"])
 def test_windows_are_deterministic_and_follow_the_rules(key):
     a = RealMapGenerator(key, 30, 30, 7)

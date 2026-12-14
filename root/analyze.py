@@ -61,8 +61,13 @@ def _map_text(args: argparse.Namespace) -> str:
 
     cell = args.cell_m if args.cell_m is not None else DEFAULT_CELL_M[args.map_source]
     size = f"{getattr(args, 'width', 50)}×{getattr(args, 'height', 50)} hex cells of {cell:g} m"
-    return (f"terrain: **{REAL_MAPS[args.map_source].title}**, a window of {size} "
-            "per seed (the seed picks the part of the map)")
+    if args.map_source == "procedural":
+        title = "Procedural terrain"
+        seed_text = "the seed controls the generated terrain"
+    else:
+        title = REAL_MAPS[args.map_source].title
+        seed_text = "the seed picks the part of the map"
+    return f"terrain: **{title}**, a window of {size} per seed ({seed_text})"
 
 
 def _run_one(task: tuple[SimulationConfig, str, str, int, str, int]) -> dict[str, Any]:
@@ -607,8 +612,21 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-steps", type=int, default=500, help="Step limit per simulation.")
     parser.add_argument("--map", dest="map_source", default=SimulationConfig().map_source,
                         choices=MAP_SOURCES,
-                        help="Terrain: mars (Jezero crater) or atacama (Atacama Desert). "
-                        "The seed picks the part of the map.")
+                        help="Terrain: mars (Jezero crater), atacama (Atacama Desert), "
+                        "or procedural. The seed picks a real-map window or generates "
+                        "procedural terrain.")
+    parser.add_argument(
+        "--gorges",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Enable procedural gorge and canyon generation.",
+    )
+    parser.add_argument(
+        "--gorge-extent",
+        choices=("full", "partial"),
+        default="full",
+        help="Procedural gorge extent: full trunk or partial trunk.",
+    )
     parser.add_argument("--cell-m", type=float, default=None,
                         help="Size of one hex cell in metres (default: 50 mars, 20 atacama).")
     parser.add_argument("--waypoints", type=int, default=defaults.goal_waypoints,
@@ -654,6 +672,8 @@ def main(argv: list[str] | None = None) -> int:
         cell_m=args.cell_m,
         traction_model=args.traction,
         real_map_relief=args.relief,
+        procedural_gorges_enabled=args.gorges,
+        procedural_gorge_extent=args.gorge_extent,
     )
     if not args.traction:
         # Previous physics: flat sand, full charging next to dust, and the

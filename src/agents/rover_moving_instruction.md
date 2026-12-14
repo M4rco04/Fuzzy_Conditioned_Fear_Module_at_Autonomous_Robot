@@ -51,7 +51,10 @@ Najważniejsze elementy, z którymi trzeba się zintegrować:
   pola terenu oraz ich efekty fizyczne.
 * `RealMapGenerator` w `src/environment/real_maps.py` wycina fragment
   prawdziwej mapy (krater Jezero na Marsie lub pustynia Atakama); seed
-  wybiera fragment mapy.
+  wybiera fragment mapy. `MarsMapGenerator` w
+  `src/environment/generator.py` może zamiast tego generować teren proceduralny;
+  `--gorges` włącza opcjonalną sieć kanionów z realną wysokością, ścianami,
+  podłogami i rampami. Klasy terenu i fizyka ruchu pozostają niezmienione.
 
 Docelowo należy zachować wywoływanie `TerrainPatch.apply_effect(rover)` po
 ruchu. Nawigacja nie może sama odejmować baterii ani uszkadzać podzespołów,
