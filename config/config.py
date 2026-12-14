@@ -185,6 +185,153 @@ class HomeostatConfig:
                 raise ValueError(f"Homeostat {name} must be in (0, 1]")
 
 
+METEOR_TRIGGERS = ("random", "scheduled", "manual")
+
+
+@dataclass(frozen=True)
+class MeteorConfig:
+    """Meteor showers: a sudden change of the environment.
+
+    An event is a warning sign in the sky (``warning_steps``) followed by a
+    shower (``duration_steps``) of on average ``intensity`` impacts per step
+    in a zone; a false alarm is the sign without the shower. Off by default:
+    with ``enabled=False`` the simulation is exactly as before. The events
+    use their own random stream, so switching them on does not change the
+    terrain or the start positions.
+    """
+
+    enabled: bool = False
+    # random: a sign starts with ``rate_per_step`` per idle step; scheduled:
+    # at the steps in ``schedule`` / ``false_alarm_schedule``; manual: only
+    # ``EnvironmentEvents.trigger_*`` (API buttons). Manual triggers also work
+    # in the other two modes.
+    trigger: str = "random"
+    rate_per_step: float = 0.01
+    schedule: tuple[int, ...] = ()
+    false_alarm_schedule: tuple[int, ...] = ()
+    false_alarm_probability: float = 0.0
+    cooldown_steps: int = 30
+    warning_steps: int = 3
+    duration_steps: int = 8
+    # Mean number of impacts per shower step (Poisson).
+    intensity: float = 2.0
+    # Zone of the shower in hex cells around ``zone_center`` (None = the
+    # whole map). ``zone_center``: "random" (a random traversable cell),
+    # "rover" (the cell of a random active rover) or a fixed (x, y).
+    zone_radius: int | None = 8
+    zone_center: str | tuple[int, int] = "random"
+    impact_radius: int = 1
+    # Hull damage of a direct hit (impact on the rover's cell) and of a hit
+    # within ``impact_radius``. A direct hit takes about a third of the
+    # hull: the rover usually survives to learn, as in the other hazards.
+    direct_hull_damage: float = 35.0
+    splash_hull_damage: float = 8.0
+    # Part of the damage absorbed in a shelter (a cell next to boulders or
+    # a steep wall, src/navigation/shelter.py).
+    shelter_protection: float = 0.8
+    # Colour of the sky as the camera reads it: bluish flashes before a
+    # shower (the Martian sky is blue near the sun), dusty butterscotch
+    # otherwise. The sign must not be confused with any terrain colour.
+    sky_signature: tuple[int, int, int] = (140, 180, 255)
+    calm_sky_signature: tuple[int, int, int] = (200, 150, 120)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "schedule", tuple(int(s) for s in self.schedule))
+        object.__setattr__(
+            self, "false_alarm_schedule", tuple(int(s) for s in self.false_alarm_schedule)
+        )
+        if not isinstance(self.zone_center, str):
+            object.__setattr__(self, "zone_center", tuple(int(v) for v in self.zone_center))
+        for name in ("sky_signature", "calm_sky_signature"):
+            object.__setattr__(self, name, tuple(int(v) for v in getattr(self, name)))
+
+    def validate(self) -> None:
+        if self.trigger not in METEOR_TRIGGERS:
+            raise ValueError(f"meteor trigger must be one of {METEOR_TRIGGERS}")
+        for name in ("rate_per_step", "false_alarm_probability", "shelter_protection"):
+            if not 0.0 <= getattr(self, name) <= 1.0:
+                raise ValueError(f"meteor {name} must be in [0, 1]")
+        for name in ("cooldown_steps", "warning_steps", "impact_radius"):
+            if getattr(self, name) < 0:
+                raise ValueError(f"meteor {name} must be >= 0")
+        if self.duration_steps < 1:
+            raise ValueError("meteor duration_steps must be >= 1")
+        if any(step < 1 for step in self.schedule + self.false_alarm_schedule):
+            raise ValueError("meteor schedule steps must be >= 1")
+        for name in ("intensity", "direct_hull_damage", "splash_hull_damage"):
+            value = getattr(self, name)
+            if not math.isfinite(value) or value < 0:
+                raise ValueError(f"meteor {name} must be finite and >= 0")
+        if self.zone_radius is not None and self.zone_radius < 0:
+            raise ValueError("meteor zone_radius must be >= 0 or None")
+        if isinstance(self.zone_center, str):
+            if self.zone_center not in ("random", "rover"):
+                raise ValueError("meteor zone_center must be 'random', 'rover' or (x, y)")
+        elif len(self.zone_center) != 2:
+            raise ValueError("meteor zone_center must be 'random', 'rover' or (x, y)")
+        for name in ("sky_signature", "calm_sky_signature"):
+            value = getattr(self, name)
+            if len(value) != 3 or not all(0 <= channel <= 255 for channel in value):
+                raise ValueError(f"meteor {name} must be an RGB triple 0..255")
+
+
+@dataclass(frozen=True)
+class ConditionedFearConfig:
+    """Conditioned fear of the sky sign (classical conditioning).
+
+    Two ways of acquisition (Bielecki & Bielecki 2025): a shower survived
+    without a homeostat alarm adds ``learning_rate * (asymptote - V)``
+    (gradual, Pavlovian; Rescorla-Wagner); a shower that raised an alarm
+    imprints the sign from short-term memory in one act (the existing
+    imprint, graded by the alarm). A sign without a shower extinguishes:
+    ``V *= 1 - extinction_rate``. Off by default.
+    """
+
+    enabled: bool = False
+    learning_rate: float = 0.35
+    extinction_rate: float = 0.2
+    asymptote: float = 1.0
+    # Steps after the onset of the sign within which a shower pairs with it
+    # (None = warning_steps + 1).
+    pairing_window_steps: int | None = None
+    # The sign alone sends the rover to a shelter from this association
+    # (the same level as ``retreat_fear_threshold``); it slows down from
+    # ``slowdown_threshold``.
+    response_threshold: float = 0.5
+    slowdown_threshold: float = 0.25
+    # Conditioned stress: ``stress_gain * V`` while the sign is seen. It
+    # raises caution but never an alarm (no fear of the terrain under the
+    # wheels).
+    stress_gain: float = 40.0
+    shelter_search_radius: int = 6
+    # Forgetting with time, per step: ``V * exp(-decay * age)``. A learned
+    # fear is long-lasting and is weakened mainly by extinction (Maren 2001),
+    # so it fades slower than the terrain fears (half-life ~690 steps;
+    # None = ``fear_decay`` of the terrain fears).
+    decay: float | None = 0.001
+
+    def validate(self) -> None:
+        for name in (
+            "learning_rate",
+            "extinction_rate",
+            "asymptote",
+            "response_threshold",
+            "slowdown_threshold",
+        ):
+            if not 0.0 <= getattr(self, name) <= 1.0:
+                raise ValueError(f"conditioned_fear {name} must be in [0, 1]")
+        if self.slowdown_threshold > self.response_threshold:
+            raise ValueError("conditioned_fear slowdown_threshold must be <= response_threshold")
+        if not math.isfinite(self.stress_gain) or self.stress_gain < 0:
+            raise ValueError("conditioned_fear stress_gain must be finite and >= 0")
+        if self.shelter_search_radius < 0:
+            raise ValueError("conditioned_fear shelter_search_radius must be >= 0")
+        if self.pairing_window_steps is not None and self.pairing_window_steps < 1:
+            raise ValueError("conditioned_fear pairing_window_steps must be >= 1")
+        if self.decay is not None and (not math.isfinite(self.decay) or self.decay < 0):
+            raise ValueError("conditioned_fear decay must be finite and >= 0 (or None)")
+
+
 @dataclass(frozen=True)
 class SimulationConfig:
     """Complete, serializable simulation configuration."""
@@ -399,6 +546,8 @@ class SimulationConfig:
     display_tick_ms: int = 450
 
     homeostat: HomeostatConfig = field(default_factory=HomeostatConfig)
+    meteor: MeteorConfig = field(default_factory=MeteorConfig)
+    conditioned_fear: ConditionedFearConfig = field(default_factory=ConditionedFearConfig)
 
     def __post_init__(self) -> None:
         # Frozen dataclasses can still contain mutable mappings.  Normalize
@@ -528,6 +677,68 @@ class SimulationConfig:
                     raise ValueError(f"Target {(x, y)} is outside the grid")
 
         self.homeostat.validate()
+        self.meteor.validate()
+        self.conditioned_fear.validate()
+        if self.meteor.enabled:
+            self._validate_sky()
+            self._validate_events()
+
+    def _validate_events(self) -> None:
+        """Settings of meteors and conditioning that cannot work together."""
+
+        meteor = self.meteor
+        if isinstance(meteor.zone_center, tuple):
+            x, y = meteor.zone_center
+            if not (0 <= x < self.width and 0 <= y < self.height):
+                raise ValueError(
+                    f"meteor zone_center {meteor.zone_center} lies outside the "
+                    f"{self.width}x{self.height} grid"
+                )
+        if self.conditioned_fear.enabled:
+            if meteor.warning_steps < 1:
+                raise ValueError(
+                    "conditioned fear needs a sky sign: meteor warning_steps must be >= 1"
+                )
+            window = self.conditioned_fear.pairing_window_steps
+            if window is not None and window < meteor.warning_steps:
+                raise ValueError(
+                    "conditioned_fear pairing_window_steps must be >= meteor warning_steps "
+                    "(a trial would close while the sign is still visible)"
+                )
+
+    @property
+    def sky_margin(self) -> float:
+        """Recognition tolerance plus three camera-noise deviations per channel.
+
+        Used to tell a changed sky from the usual one, to recognise the sign
+        (a noisy reading against the remembered sign) and by the validation
+        below, so the three always agree.
+        """
+
+        return float(self.fear_rgb_tolerance) + 3.0 * math.sqrt(3.0) * float(
+            self.rgb_noise_sigma
+        )
+
+    def _validate_sky(self) -> None:
+        """The sky sign must not look like any terrain to the camera.
+
+        A margin of three camera-noise deviations per channel on top of the
+        recognition tolerance keeps noisy readings apart.
+        """
+
+        from src.environment.terrain import TerrainPatch
+        from src.model.types import hex_to_rgb, rgb_distance
+
+        margin = self.sky_margin
+        sky = self.meteor.sky_signature
+        if rgb_distance(sky, self.meteor.calm_sky_signature) <= margin:
+            raise ValueError("meteor sky_signature is too close to calm_sky_signature")
+        for cls in TerrainPatch.__subclasses__():
+            color = hex_to_rgb(cls.color)
+            if rgb_distance(sky, color) <= margin:
+                raise ValueError(
+                    f"meteor sky_signature is too close to the colour of {cls.__name__}"
+                )
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -544,6 +755,16 @@ class SimulationConfig:
         homeostat_data = raw.get("homeostat")
         if isinstance(homeostat_data, Mapping):
             raw["homeostat"] = HomeostatConfig(**homeostat_data)
+        for name, part_cls in (
+            ("meteor", MeteorConfig),
+            ("conditioned_fear", ConditionedFearConfig),
+        ):
+            data_part = raw.get(name)
+            if isinstance(data_part, Mapping):
+                known_part = {item.name for item in fields(part_cls)}
+                raw[name] = part_cls(
+                    **{k: v for k, v in data_part.items() if k in known_part}
+                )
         costs = raw.get("terrain_costs")
         if isinstance(costs, Mapping):
             raw["terrain_costs"] = {
@@ -604,8 +825,11 @@ __all__ = [
     "DEFAULT_TERRAIN_COST_STD",
     "DEFAULT_TERRAIN_RISK",
     "MAP_SOURCES",
+    "METEOR_TRIGGERS",
     "MISSION_MODES",
     "NAVIGATION_MODES",
+    "ConditionedFearConfig",
     "HomeostatConfig",
+    "MeteorConfig",
     "SimulationConfig",
 ]

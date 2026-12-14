@@ -8,6 +8,18 @@ import { EffectPool, craterTexture, glowTexture, randRange, smokeTexture } from 
 const ENTRY_DIRECTION = new THREE.Vector3(-0.55, 1, -0.35).normalize();
 const SPEED = 17;
 
+const MAX_CRATERS = 120;
+
+function disposeMeteor(meteor) {
+  meteor.group.traverse((child) => {
+    if (!child.isSprite) {
+      child.geometry?.dispose?.();
+    }
+    child.material?.dispose?.();
+    child.dispose?.();
+  });
+}
+
 export class MeteorShower {
   /**
    * @param {THREE.Object3D} parent Scene group.
@@ -112,13 +124,7 @@ export class MeteorShower {
       if (t >= 1) {
         this._impact(meteor);
         meteor.group.removeFromParent();
-        meteor.group.traverse((child) => {
-          if (!child.isSprite) {
-            child.geometry?.dispose?.();
-          }
-          child.material?.dispose?.();
-          child.dispose?.();
-        });
+        disposeMeteor(meteor);
         this.meteors.splice(index, 1);
       }
     }
@@ -189,6 +195,13 @@ export class MeteorShower {
     crater.rotation.z = Math.random() * Math.PI * 2;
     crater.position.set(point.x, point.y + 0.012, point.z);
     this.craters.add(crater);
+    // A long run leaves many craters: keep the newest ones only.
+    while (this.craters.children.length > MAX_CRATERS) {
+      const oldest = this.craters.children[0];
+      oldest.removeFromParent();
+      oldest.geometry.dispose();
+      oldest.material.dispose();
+    }
     // Glowing molten centre that cools down.
     const ember = new THREE.Mesh(
       new THREE.CircleGeometry(radius * 0.35, 24),
@@ -205,6 +218,7 @@ export class MeteorShower {
     this.raining = null;
     for (const meteor of this.meteors) {
       meteor.group.removeFromParent();
+      disposeMeteor(meteor);
     }
     this.meteors = [];
     for (const crater of [...this.craters.children]) {

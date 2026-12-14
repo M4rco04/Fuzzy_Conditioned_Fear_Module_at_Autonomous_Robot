@@ -26,6 +26,9 @@ export class SimulationClient {
       onSpeed: (speed) => this.setSpeed(speed),
       onSelect: (id) => this.focus(id),
       onView: () => this.scene.resetView?.(),
+      onMeteor: () => this.triggerMeteor("/api/simulation/meteor"),
+      onFalseAlarm: () => this.triggerMeteor("/api/simulation/false-alarm"),
+      onShelters: (visible) => this.layer?.shelters?.setVisible(visible),
     });
 
     document.addEventListener("visibilitychange", () => {
@@ -96,6 +99,26 @@ export class SimulationClient {
     }
   }
 
+  /** Starts a sky warning in the simulation (with or without a shower). */
+  async triggerMeteor(url) {
+    // Never in parallel with a playback step: wait for the step in flight.
+    while (this.busy) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    this.busy = true;
+    try {
+      const snapshot = await this._request(url, { method: "POST", body: "{}" });
+      this._apply(snapshot);
+    } catch (error) {
+      this.panel.setError(`Meteor trigger failed: ${error.message}`);
+    } finally {
+      this.busy = false;
+      // A playback tick that fired while this request was in flight returned
+      // without rescheduling itself: restart the timer.
+      this._schedule();
+    }
+  }
+
   async reset() {
     this.pause();
     try {
@@ -103,7 +126,7 @@ export class SimulationClient {
         method: "POST",
         body: JSON.stringify({}),
       });
-      this._apply(snapshot);
+      this._apply(snapshot, { fromReset: true });
       if (snapshot.running) {
         this.play();
       }
@@ -144,7 +167,13 @@ export class SimulationClient {
   }
 
   async _tick() {
-    if (!this.playing || this.busy) {
+    if (!this.playing) {
+      return;
+    }
+    if (this.busy) {
+      // Another request (trigger, reset) is in flight: try again later
+      // instead of stalling the playback.
+      this._schedule();
       return;
     }
     this.busy = true;
@@ -162,11 +191,19 @@ export class SimulationClient {
     }
   }
 
-  _apply(snapshot) {
+  _apply(snapshot, { fromReset = false } = {}) {
+    // A response that arrives after a newer one is stale (only a reset may
+    // go back in time); applying it would look like a reset to the layers.
+    if (!fromReset && this.snapshot && snapshot.step < this.snapshot.step) {
+      return;
+    }
     this.snapshot = snapshot;
+    // A fresh snapshot means the server answered: an old error is over.
+    this.panel.setError("");
     this.tickMs = Number(snapshot.display_tick_ms) || 450;
     const durationMs = Math.max(120, this.tickMs / this.speed);
     this.layer?.applySnapshot(snapshot, { durationMs });
+    this.scene.environmentLayer?.apply(snapshot, { durationMs });
     this.panel.update(snapshot, { playing: this.playing });
     if (!snapshot.running) {
       this.pause();

@@ -7,12 +7,14 @@
  */
 import * as THREE from "three";
 import { RoverModel } from "./RoverModel.js";
+import { ShelterLayer } from "./ShelterLayer.js";
 
 const ACCENTS = [0xd97b3f, 0x6fb7ff, 0x72e0b0, 0xf2c28f];
 const FEAR_COLOR = 0xff5a4a;
 const RADIO_COLOR = 0x7fd7ff;
 const GOAL_COLOR = 0x62ff9a;
 const DAMAGE_COLOR = 0xffb347;
+const SHELTER_COLOR = 0x9fb8ff;
 
 const ease = (t) => t * t * (3 - 2 * t);
 const clamp01 = (value) => Math.max(0, Math.min(1, value));
@@ -54,6 +56,11 @@ export class RoverLayer {
     this._dustTexture = assets?.dustStorm ?? null;
     this.fearGroup = new THREE.Group();
     this.group.add(this.fearGroup);
+    this.shelters = new ShelterLayer({
+      group: this.group,
+      terrain: this.terrain,
+      worldPosition: (x, y) => this._worldPosition(x, y),
+    });
   }
 
   // ------------------------------------------------------------------
@@ -111,6 +118,7 @@ export class RoverLayer {
     }
 
     this._updateFearMarkers(snapshot.fear_positions ?? []);
+    this.shelters.apply(snapshot);
     if (snapshot.step !== this._lastStep) {
       this._processEvents(snapshot.events ?? []);
       this._lastStep = snapshot.step;
@@ -208,6 +216,7 @@ export class RoverLayer {
   update(dt) {
     const delta = Math.min(0.05, Math.max(0, dt));
     this.elapsed += delta;
+    this.shelters.update(delta);
 
     for (const entry of this.rovers.values()) {
       const state = entry.state;
@@ -399,15 +408,15 @@ export class RoverLayer {
 
   _processEvents(events) {
     for (const event of events) {
+      const entry = this.rovers.get(event.rover_id);
+      if (!entry || !event.position) {
+        continue;
+      }
       const key = `${event.type}:${event.step}:${event.rover_id ?? ""}:${event.position ?? ""}`;
       if (this._seenEvents.has(key)) {
         continue;
       }
       this._seenEvents.add(key);
-      const entry = this.rovers.get(event.rover_id);
-      if (!entry || !event.position) {
-        continue;
-      }
       const model = entry.model;
       if (event.type === "fear_imprint") {
         model.pulseFear();
@@ -417,12 +426,23 @@ export class RoverLayer {
         this._addRing(event.position, RADIO_COLOR, 0.8);
       } else if (event.type === "goal_reached") {
         this._addRing(event.position, GOAL_COLOR, 1.1);
-      } else if (event.type === "destroyed" || event.type === "overturned") {
+      } else if (
+        event.type === "destroyed" ||
+        event.type === "overturned" ||
+        event.type === "meteor_hit"
+      ) {
         this._addRing(event.position, DAMAGE_COLOR, 0.7);
+      } else if (event.type === "cue_imprint") {
+        model.pulseFear();
+        this._addRing(event.position, FEAR_COLOR, 0.9);
+      } else if (event.type === "shelter_sought") {
+        this._addRing(event.position, SHELTER_COLOR, 0.9);
       }
     }
-    if (this._seenEvents.size > 500) {
-      this._seenEvents.clear();
+    // Forget the oldest keys only (a Set keeps insertion order): clearing
+    // all of them would replay the recent events as duplicate rings.
+    while (this._seenEvents.size > 500) {
+      this._seenEvents.delete(this._seenEvents.values().next().value);
     }
   }
 

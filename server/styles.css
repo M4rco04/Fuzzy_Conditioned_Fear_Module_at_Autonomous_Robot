@@ -202,6 +202,19 @@ canvas {
   font-size: 0.68rem;
 }
 
+.simulation-shelters {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: #9fb8ff;
+  font-size: 0.68rem;
+  cursor: pointer;
+}
+
+.simulation-shelters[hidden] {
+  display: none;
+}
+
 .simulation-rover-list {
   display: flex;
   flex-direction: column;
@@ -652,3 +665,11 @@ canvas {
 .hazard-log li[data-tone="bad"] { color: #ff7a6a; }
 .hazard-log li[data-tone="ok"] { color: #72e0b0; }
 .hazard-log li[data-tone="title"] { color: #f2c28f; font-weight: 600; }
+
+.simulation-panel-footer [data-sky][data-phase="warning"] {
+  color: #9fb8ff;
+}
+
+.simulation-panel-footer [data-sky][data-phase="shower"] {
+  color: #ffb347;
+}

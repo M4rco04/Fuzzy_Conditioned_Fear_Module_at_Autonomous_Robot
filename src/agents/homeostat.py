@@ -35,16 +35,24 @@ class Homeostat:
                + w5 * max(0, slope - alpha_safe)
 
         S_new = beta * S_prev + (1 - beta) * S_inst
+
+    ``conditioned`` is the stress the conditioned fear of a warning sign adds
+    (the emotional level): it raises the stress, and through it the caution,
+    but never triggers an alarm, so the fear of the sign does not imprint the
+    terrain under the wheels.
     """
 
     def __init__(self, config: HomeostatConfig | None = None) -> None:
         self.config = config or HomeostatConfig()
         self.config.validate()
         self.previous = 0.0
+        # Smoothed stress without the conditioned term (alarm in smoothed mode).
+        self.previous_core = 0.0
         self.slip_streak = 0
 
     def reset(self) -> None:
         self.previous = 0.0
+        self.previous_core = 0.0
         self.slip_streak = 0
 
     def update(
@@ -58,8 +66,10 @@ class Homeostat:
         current_slope: float,
         hull_damage: float = 0.0,
         wheel_damage: float = 0.0,
+        conditioned: float = 0.0,
     ) -> HomeostatReading:
         cfg = self.config
+        conditioned = max(0.0, _finite(conditioned))
 
         delta_battery = max(0.0, _finite(delta_battery))
         target_speed = max(0.0, _finite(target_speed))
@@ -88,16 +98,24 @@ class Homeostat:
             "wheel": wheel,
             "slope": cfg.w5 * slope_term,
         }
-        instantaneous = sum(components.values())
+        core = sum(components.values())
+        if conditioned > 0.0:
+            components["conditioned"] = conditioned
+        instantaneous = core + conditioned
         smoothed = clamp(
             cfg.beta * self.previous + (1.0 - cfg.beta) * instantaneous,
             0.0,
             100.0,
         )
         self.previous = smoothed
+        smoothed_core = clamp(
+            cfg.beta * self.previous_core + (1.0 - cfg.beta) * core, 0.0, 100.0
+        )
+        self.previous_core = smoothed_core
 
         self.slip_streak = self.slip_streak + 1 if slip >= cfg.slip_alarm > 0 else 0
-        stress = instantaneous if cfg.imprint_on_instantaneous else smoothed
+        # The alarm sees only real losses and dangers, not conditioned fear.
+        stress = core if cfg.imprint_on_instantaneous else smoothed_core
         alarm: str | None = None
         if stress >= cfg.s_crit:
             alarm = "stress"

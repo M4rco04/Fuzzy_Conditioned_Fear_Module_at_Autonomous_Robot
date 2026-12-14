@@ -9,6 +9,23 @@ function escape(value) {
     .replaceAll(">", "&gt;");
 }
 
+const SHELTER_TEXT = {
+  seeking: "driving to shelter",
+  in_shelter: "in shelter",
+  no_shelter: "no shelter in reach: stopped",
+};
+
+function shelterText(data) {
+  const text = SHELTER_TEXT[data.shelter_state] ?? (data.sheltering ? "sheltering" : "");
+  if (!text) {
+    return "";
+  }
+  const target = data.shelter_state === "seeking" && Array.isArray(data.shelter_target)
+    ? ` (${data.shelter_target[0]}, ${data.shelter_target[1]})`
+    : "";
+  return ` · ${text}${target}`;
+}
+
 export class RoverTooltip {
   constructor(parent) {
     this.element = document.createElement("aside");
@@ -28,6 +45,11 @@ export class RoverTooltip {
     const stress = Number(data.stress_level ?? 0).toFixed(1);
     const wheel = Number(data.wheel_condition ?? 0).toFixed(1);
     const hull = Number(data.hull_condition ?? 0).toFixed(1);
+    // Conditioned fear of the sky sign (shown once the rover has met it).
+    const sky =
+      Number(data.paired_trials ?? 0) + Number(data.unpaired_trials ?? 0) > 0 || Number(data.cue_association ?? 0) > 0 || Boolean(data.shelter_state)
+        ? `<span>Sky-signal association: ${Number(data.cue_association ?? 0).toFixed(2)} · paired ${escape(data.paired_trials)} · unpaired ${escape(data.unpaired_trials)}${Number(data.cue_imprints ?? 0) > 0 ? ` · imprinted ${escape(data.cue_imprints)}` : ""}${Number(data.cue_radio ?? 0) > 0 ? ` · by radio ${escape(data.cue_radio)}` : ""}${shelterText(data)}</span>`
+        : "";
     this.element.innerHTML = `
       <strong>R${escape(data.rover_id)} · ${escape(data.mission_status)}</strong>
       <span>Terrain: ${escape(data.current_terrain)} · target: ${escape(target)}</span>
@@ -35,6 +57,7 @@ export class RoverTooltip {
       <span>Wheels ${wheel}% · hull ${hull}%</span>
       <span>LIDAR ${escape(data.lidar_range)} · RGB ${escape(data.vision_range)}</span>
       <span>Own fears ${escape(data.fear_records)} · received ${escape(data.fear_events_received)}</span>
+      ${sky}
       <span class="rover-action">${escape(data.action_reason)}</span>
     `;
     this.element.style.left = `${x + 16}px`;

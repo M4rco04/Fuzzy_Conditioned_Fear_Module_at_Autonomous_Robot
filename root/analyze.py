@@ -77,8 +77,33 @@ def _run_one(task: tuple[SimulationConfig, str, str, int, str, int]) -> dict[str
         )
     )
     curve: list[tuple[int, float, float, float]] = []
+    meteors = bool(model.config.meteor.enabled)
+    # Mean association with the sky sign and summed exposure to showers after
+    # each step (meteor studies).
+    cue_curve: list[float] = []
+    exposure_curve: list[int] = []
+    # Cumulative per-step sums over the rovers (for measures per sky event
+    # actually faced) and the number of operational rovers after each step.
+    shower_damage_curve: list[float] = []
+    false_alarm_shelter_curve: list[int] = []
+    operational_curve: list[int] = []
     while model.running and model.step_count < model.config.max_steps:
         model.step()
+        if meteors:
+            rovers_now = model.rovers()
+            cue_curve.append(
+                sum(r.cue_association() for r in rovers_now) / len(rovers_now)
+                if rovers_now
+                else 0.0
+            )
+            exposure_curve.append(sum(r.exposed_shower_steps for r in rovers_now))
+            shower_damage_curve.append(
+                sum(float(r.damage_during_shower) for r in rovers_now)
+            )
+            false_alarm_shelter_curve.append(
+                sum(r.false_alarm_shelter_steps for r in rovers_now)
+            )
+            operational_curve.append(sum(1 for r in rovers_now if _operational(r)))
         operational = [r for r in model.rovers() if _operational(r)]
         stress = (
             sum(r.stress_level for r in operational) / len(operational)
@@ -127,7 +152,42 @@ def _run_one(task: tuple[SimulationConfig, str, str, int, str, int]) -> dict[str
         "window_x_m": (model.map_info.get("window_min_xy") or [None, None])[0],
         "window_y_m": (model.map_info.get("window_min_xy") or [None, None])[1],
     }
-    return {"episode": episode, "curve": curve}
+    if meteors:
+        # Meteor showers and the conditioned fear of the sky sign; only with
+        # meteors on, so the other studies keep their columns.
+        episode.update(
+            meteor_showers=int(metrics["meteor_showers"]),
+            meteor_false_alarms=int(metrics["meteor_false_alarms"]),
+            meteor_hits=int(metrics["meteor_hits"]),
+            meteor_damage=float(metrics["meteor_damage"]),
+            damage_during_shower=float(metrics["damage_during_shower"]),
+            exposed_shower_steps=int(metrics["exposed_shower_steps"]),
+            shelter_steps=int(metrics["shelter_steps"]),
+            false_alarm_shelter_steps=int(metrics["false_alarm_shelter_steps"]),
+            cue_association=float(metrics["cue_association_mean"]),
+            paired_trials=int(metrics["paired_trials"]),
+            unpaired_trials=int(metrics["unpaired_trials"]),
+        )
+    return {
+        "episode": episode,
+        "curve": curve,
+        "cue_curve": cue_curve,
+        "exposure_curve": exposure_curve,
+        "shower_damage_curve": shower_damage_curve,
+        "false_alarm_shelter_curve": false_alarm_shelter_curve,
+        "operational_curve": operational_curve,
+        "sky_events": [
+            dict(entry)
+            for entry in (model.environment.history if meteors else [])
+            if entry["type"]
+            in (
+                "meteor_warning",
+                "meteor_shower_start",
+                "meteor_shower_end",
+                "meteor_false_alarm_end",
+            )
+        ],
+    }
 
 
 def _extend_curves(results: list[dict[str, Any]], max_steps: int) -> pd.DataFrame:

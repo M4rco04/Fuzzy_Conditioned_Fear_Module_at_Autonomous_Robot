@@ -28,6 +28,11 @@ export class SimulationPanel {
         <button type="button" data-action="step" aria-label="Advance one simulation step">Step</button>
         <button type="button" data-action="reset" aria-label="Reset simulation">Reset</button>
         <button type="button" data-action="view" aria-label="Show the whole terrain">View</button>
+        <button type="button" data-action="meteor" aria-label="Start a meteor shower in the simulation" hidden>Sim: meteor shower</button>
+        <button type="button" data-action="false-alarm" aria-label="Show the warning sign without a shower in the simulation" hidden>Sim: false alarm</button>
+        <label class="simulation-shelters" data-shelters hidden title="Cells that shelter a rover from meteors (safe ground next to boulders or a steep wall)">
+          <input type="checkbox" checked aria-label="Show shelters"> Shelters
+        </label>
         <label class="simulation-speed">Speed
           <select aria-label="Simulation speed">
             <option value="0.5">0.5×</option>
@@ -39,6 +44,7 @@ export class SimulationPanel {
       <div class="simulation-rover-list" data-rovers></div>
       <footer class="simulation-panel-footer">
         <span data-coverage>coverage —</span>
+        <span data-sky hidden></span>
         <span data-termination></span>
       </footer>
       <p class="simulation-error" data-error hidden></p>
@@ -59,6 +65,15 @@ export class SimulationPanel {
     });
     this.element.querySelector('[data-action="view"]').addEventListener("click", () => {
       this.callbacks.onView?.();
+    });
+    this.element.querySelector('[data-action="meteor"]').addEventListener("click", () => {
+      this.callbacks.onMeteor?.();
+    });
+    this.element.querySelector('[data-action="false-alarm"]').addEventListener("click", () => {
+      this.callbacks.onFalseAlarm?.();
+    });
+    this.element.querySelector("[data-shelters] input").addEventListener("change", (event) => {
+      this.callbacks.onShelters?.(event.target.checked);
     });
     this.element.querySelector("select").addEventListener("change", (event) => {
       this.callbacks.onSpeed?.(Number(event.target.value));
@@ -92,9 +107,27 @@ export class SimulationPanel {
 
     const coverage = Number(snapshot.metrics?.coverage_discovered ?? 0);
     this.element.querySelector("[data-coverage]").textContent =
-      `coverage ${(coverage * 100).toFixed(1)}% · ${snapshot.metrics?.alive_rovers ?? 0}/${snapshot.rovers.length} alive`;
+      `coverage ${(coverage * 100).toFixed(1)}% · ${snapshot.metrics?.alive_rovers ?? snapshot.rovers.filter((r) => !["destroyed", "overturned"].includes(r.mission_status)).length}/${snapshot.rovers.length} alive`;
     this.element.querySelector("[data-termination]").textContent =
       snapshot.termination_reason ?? "";
+
+    const env = snapshot.environment ?? {};
+    const sky = this.element.querySelector("[data-sky]");
+    for (const action of ["meteor", "false-alarm"]) {
+      const button = this.element.querySelector(`[data-action="${action}"]`);
+      button.hidden = !env.enabled;
+      // One sky event at a time: the server refuses a trigger while one is
+      // under way (warning, shower or cooldown).
+      const busy = Boolean(env.enabled) && env.phase !== "idle";
+      button.disabled = !snapshot.running || busy;
+      button.title = busy ? `sky event under way (${env.phase})` : "";
+    }
+    sky.hidden = !env.enabled;
+    this.element.querySelector("[data-shelters]").hidden = !env.enabled;
+    if (env.enabled) {
+      sky.textContent = `sky ${env.phase} · showers ${env.showers ?? 0} · false alarms ${env.false_alarms ?? 0}`;
+      sky.dataset.phase = env.phase;
+    }
 
     this._renderRovers(snapshot.rovers ?? []);
   }

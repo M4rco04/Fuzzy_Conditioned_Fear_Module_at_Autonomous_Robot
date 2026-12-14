@@ -15,6 +15,7 @@ import numpy as np
 from config.config import DEFAULT_CONFIG, SimulationConfig
 from src.agents.rover import Pioneer3DXAgent
 from src.communication.swarm import SwarmBroadcaster
+from src.environment.events import EnvironmentEvents
 from src.environment.real_maps import RealMapGenerator
 from src.environment.terrain import (
     SafeRegolith,
@@ -72,6 +73,8 @@ class MarsSimulation(mesa.Model):
         self._rover_by_id: dict[int, Pioneer3DXAgent] = {}
         self._discovered_cells: set[Position] = set()
         self._events: deque[dict[str, Any]] = deque(maxlen=64)
+        # Complete event history (the deque above feeds the viewer).
+        self.event_log: list[dict[str, Any]] = []
         self._strategy_factory = strategy_factory
         self.spawn_positions: dict[int, Position] = {}
         self.radio_packets_received = 0
@@ -107,6 +110,9 @@ class MarsSimulation(mesa.Model):
             range_hex=int(self.config.R_radio),
             enabled=bool(self.config.radio_enabled),
         )
+        # Sudden changes of the environment (meteor showers); a no-op unless
+        # ``config.meteor.enabled``. Own random stream, see events.py.
+        self.environment = EnvironmentEvents(self)
         self._setup_rovers()
 
         from src.analytics.metrics import setup_datacollector
@@ -448,6 +454,9 @@ class MarsSimulation(mesa.Model):
         # Expose the step that is about to execute so agents stamp events,
         # fear records and radio packets with the correct time.
         self.step_count = self._steps + 1
+        # The sky changes before the rovers act, so they see this step's sign
+        # and take this step's impacts.
+        self.environment.tick(self)
         self.schedule.step()
         self.step_count = self._steps
         self.swarm.process_signals(self)
@@ -539,6 +548,7 @@ class MarsSimulation(mesa.Model):
             else:
                 event[key] = value
         self._events.append(event)
+        self.event_log.append(event)
 
     def events_snapshot(self, limit: int = 32) -> list[dict[str, Any]]:
         return list(self._events)[-limit:]

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 from config.config import SimulationConfig
@@ -36,6 +36,23 @@ class RoverSnapshot:
     fear_entries: int
     fear_records: int
     last_effect: dict[str, Any]
+    meteor_hits: int = 0
+    meteor_damage: float = 0.0
+    # Conditioned fear of the sky sign: strongest association, fear the sky
+    # raises now, shelter reaction and trial counts.
+    cue_association: float = 0.0
+    cue_fear: float = 0.0
+    sheltering: bool = False
+    paired_trials: int = 0
+    unpaired_trials: int = 0
+    # One-act imprints (a meteor hit under the sign) and associations
+    # learnt from radio packets: they change V without being trials.
+    cue_imprints: int = 0
+    cue_radio: int = 0
+    # Shelter reaction: target cell and "seeking" / "in_shelter" /
+    # "no_shelter" (None when the rover does not shelter).
+    shelter_target: tuple[int, int] | None = None
+    shelter_state: str | None = None
 
 
 @dataclass(frozen=True)
@@ -54,6 +71,8 @@ class SimulationSnapshot:
     display_tick_ms: int
     width: int
     height: int
+    # Meteor showers: phase, sky colour, zone and this step's impacts.
+    environment: dict[str, Any] = field(default_factory=dict)
 
 
 def _safe_float(value: Any, default: float = 0.0) -> float:
@@ -136,6 +155,19 @@ class SimulationSession:
                     fear_entries=int(rover.fear_entries),
                     fear_records=len(rover.anxiety_memory),
                     last_effect=_json_safe(rover.last_effect),
+                    meteor_hits=int(rover.meteor_hits),
+                    meteor_damage=_safe_float(rover.meteor_damage),
+                    cue_association=_safe_float(rover.cue_association()),
+                    cue_fear=_safe_float(rover.cue_fear()),
+                    sheltering=bool(rover.sheltering),
+                    paired_trials=int(rover.paired_trials),
+                    unpaired_trials=int(rover.unpaired_trials),
+                    cue_imprints=int(rover.cue_imprints_one_act),
+                    cue_radio=sum(
+                        1 for trial in rover.cue_trials if trial["type"] == "radio"
+                    ),
+                    shelter_target=rover.shelter_target,
+                    shelter_state=rover.shelter_state,
                 )
             )
 
@@ -162,7 +194,19 @@ class SimulationSession:
             display_tick_ms=int(model.config.display_tick_ms),
             width=int(model.config.width),
             height=int(model.config.height),
+            environment=_json_safe(_environment_state(model)),
         )
+
+
+def _environment_state(model: MarsSimulation) -> dict[str, Any]:
+    environment = model.environment
+    state = environment.state()
+    state["impacts"] = [
+        {"position": list(impact.position), "power": impact.power}
+        for impact in environment.impacts_this_step
+    ]
+    state["step"] = int(model.step_count)
+    return state
 
 
 def _json_safe(value: Any) -> Any:

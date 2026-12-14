@@ -5,6 +5,10 @@ from __future__ import annotations
 import threading
 from typing import Any
 
+
+class EventBusyError(RuntimeError):
+    """A manual meteor trigger while another sky event is under way."""
+
 from config.config import SimulationConfig
 from server.terrain_data import terrain_payload_from_model
 from src.simulation.session import SimulationSession, snapshot_to_dict
@@ -38,6 +42,38 @@ class SimulationRuntime:
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             return snapshot_to_dict(self.session.snapshot())
+
+    def trigger_meteor(self, *, false_alarm: bool = False) -> dict[str, Any]:
+        """Start a sky warning (with or without a shower) and run one step.
+
+        Raises ``ValueError`` when meteor showers are disabled.
+        """
+
+        with self._lock:
+            environment = self.session.model.environment
+            if not environment.enabled:
+                raise ValueError(
+                    "Meteor showers are disabled; start the server with --meteors"
+                )
+            if not self.session.running:
+                raise EventBusyError(
+                    "The simulation has finished; reset it to trigger a sky event"
+                )
+            if environment.busy:
+                left = (
+                    f", {environment.cooldown_left} steps left"
+                    if environment.phase == "cooldown"
+                    else ""
+                )
+                raise EventBusyError(
+                    f"A sky event is under way (phase {environment.phase}{left}); "
+                    "wait until it is over"
+                )
+            if false_alarm:
+                environment.trigger_warning_only()
+            else:
+                environment.trigger_shower()
+            return snapshot_to_dict(self.session.step())
 
     def terrain_payload(self) -> dict[str, Any]:
         with self._lock:

@@ -125,6 +125,10 @@ def build_observation(rover: Pioneer3DXAgent) -> Observation:
         retreat_required=retreat_required,
         current_terrain=current,
         swarm_peers=swarm_peers,
+        sky_reading=rover.sky_reading,
+        sky_changed=bool(rover.sky_changed),
+        shower_active=bool(rover.sees_shower),
+        cue_fear=float(getattr(rover, "cue_fear", lambda: 0.0)()),
     )
 
 
