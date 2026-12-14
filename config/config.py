@@ -633,6 +633,11 @@ class SimulationConfig:
             value = getattr(self, name)
             if not math.isfinite(value) or value < 0:
                 raise ValueError(f"{name} must be finite and >= 0")
+        if self.procedural_gorges_enabled and self.map_source != "procedural":
+            raise ValueError(
+                "Gorges exist only on the procedural map: add --map procedural "
+                "or --no-gorges"
+            )
         if (self.width < 16 or self.height < 16) and self.procedural_gorges_enabled:
             raise ValueError("Gorge generation requires a map at least 16x16 cells")
         if self.procedural_gorge_extent not in ("full", "partial"):

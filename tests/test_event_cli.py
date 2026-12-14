@@ -1,6 +1,8 @@
-"""Meteor / conditioning flags: only the flags given override the base config."""
+"""Command-line flags: only the flags given override the base config."""
 
 import argparse
+
+import pytest
 
 from config.cli import add_event_arguments, event_config_overrides
 from config.config import ConditionedFearConfig, MeteorConfig, SimulationConfig
@@ -62,3 +64,42 @@ def test_simulate_keeps_the_config_file_settings(tmp_path, monkeypatch):
     config = seen["config"]
     assert config.meteor.warning_steps == 5 and config.meteor.schedule == (3,)
     assert config.meteor.intensity == 1.5 and config.conditioned_fear.learning_rate == 0.6
+
+
+@pytest.mark.parametrize("flags, enabled, extent", [
+    ([], True, "partial"),
+    (["--gorge-extent", "full"], True, "full"),
+    (["--no-gorges"], False, "partial"),
+])
+@pytest.mark.parametrize("command", ["simulate", "batch-run"])
+def test_the_gorge_flags_override_a_config_file_only_when_given(
+    tmp_path, monkeypatch, command, flags, enabled, extent
+):
+    from root import batch_run, run
+
+    path = tmp_path / "config.json"
+    SimulationConfig(
+        map_source="procedural",
+        procedural_gorges_enabled=True,
+        procedural_gorge_extent="partial",
+    ).save(path)
+    seen = {}
+
+    class Stop(Exception):
+        pass
+
+    def catch(config):
+        seen["config"] = config
+        raise Stop
+
+    monkeypatch.setattr(run, "SimulationSession", catch)
+    monkeypatch.setattr(batch_run, "BenchmarkManager", catch)
+    with pytest.raises(Stop):
+        (run if command == "simulate" else batch_run).main(["--config", str(path), *flags])
+    assert seen["config"].procedural_gorges_enabled is enabled
+    assert seen["config"].procedural_gorge_extent == extent
+
+
+def test_gorges_on_a_real_map_are_refused_with_a_hint():
+    with pytest.raises(ValueError, match="--map procedural"):
+        SimulationConfig(map_source="mars", procedural_gorges_enabled=True).validate()

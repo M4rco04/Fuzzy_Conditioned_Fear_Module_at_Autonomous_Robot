@@ -56,14 +56,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--gorges",
         action=argparse.BooleanOptionalAction,
-        default=False,
-        help="Enable procedural gorge and canyon generation.",
+        default=None,
+        help="Enable procedural gorge and canyon generation (needs --map procedural).",
     )
     parser.add_argument(
         "--gorge-extent",
         choices=("full", "partial"),
-        default="full",
-        help="Procedural gorge extent: full trunk or partial trunk.",
+        default=None,
+        help="Procedural gorge extent: full trunk (default) or partial trunk.",
     )
     return parser
 
@@ -87,8 +87,10 @@ def main(argv: list[str] | None = None) -> int:
         targets=None if args.mission_mode == "exploration" else config.targets,
         map_source=args.map_source or config.map_source,
         cell_m=args.cell_m if args.cell_m is not None else config.cell_m,
-        procedural_gorges_enabled=args.gorges,
-        procedural_gorge_extent=args.gorge_extent,
+        procedural_gorges_enabled=(
+            args.gorges if args.gorges is not None else config.procedural_gorges_enabled
+        ),
+        procedural_gorge_extent=args.gorge_extent or config.procedural_gorge_extent,
     )
     # Flags given on the command line override the --config file; the rest
     # of its meteor / conditioning settings is kept.

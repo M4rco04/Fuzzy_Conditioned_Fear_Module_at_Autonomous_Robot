@@ -51,10 +51,10 @@ def build_parser() -> argparse.ArgumentParser:
                         "procedural terrain.")
     parser.add_argument("--cell-m", type=float, default=None,
                         help="Size of one hex cell in metres (default: 50 mars, 20 atacama).")
-    parser.add_argument("--gorges", action=argparse.BooleanOptionalAction, default=False,
-                        help="Enable procedural gorge and canyon generation.")
-    parser.add_argument("--gorge-extent", choices=("full", "partial"), default="full",
-                        help="Procedural gorge extent: full trunk or partial trunk.")
+    parser.add_argument("--gorges", action=argparse.BooleanOptionalAction, default=None,
+                        help="Enable procedural gorge and canyon generation (needs --map procedural).")
+    parser.add_argument("--gorge-extent", choices=("full", "partial"), default=None,
+                        help="Procedural gorge extent: full trunk (default) or partial trunk.")
     parser.add_argument(
         "--smoke",
         action="store_true",
@@ -81,8 +81,10 @@ def main(argv: list[str] | None = None) -> int:
         targets=None,
         map_source=args.map_source or config.map_source,
         cell_m=args.cell_m if args.cell_m is not None else config.cell_m,
-        procedural_gorges_enabled=args.gorges,
-        procedural_gorge_extent=args.gorge_extent,
+        procedural_gorges_enabled=(
+            args.gorges if args.gorges is not None else config.procedural_gorges_enabled
+        ),
+        procedural_gorge_extent=args.gorge_extent or config.procedural_gorge_extent,
     )
     config.validate()
 

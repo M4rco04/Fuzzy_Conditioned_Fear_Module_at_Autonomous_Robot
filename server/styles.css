@@ -63,10 +63,11 @@ canvas {
   display: block;
 }
 
+/* Right of the hazard panel, which fills the bottom left corner. */
 .gorge-controls {
   position: fixed;
   z-index: 4;
-  left: 1rem;
+  left: calc(min(23rem, 100vw - 2rem) + 2rem);
   bottom: 1rem;
   display: flex;
   flex-direction: column;
@@ -84,6 +85,14 @@ canvas {
   display: flex;
   align-items: center;
   gap: 0.35rem;
+}
+
+@media (max-width: 1080px) {
+  .gorge-controls {
+    top: 3.6rem;
+    bottom: auto;
+    left: 1rem;
+  }
 }
 
 .light-debug-label {
