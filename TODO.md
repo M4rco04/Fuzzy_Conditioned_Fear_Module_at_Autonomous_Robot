@@ -1,6 +1,7 @@
 # TODO
 
-Stan na 14 grudnia 2026, gałąź `main` (c5c4a81). Opis projektu jest w [README.md](README.md).
+Stan na 15 grudnia 2026, lokalna gałąź `feature/gorge-map`: `main` (c5c4a81) z gałęzią `robert` i zmianami opisanymi
+niżej. Gałęzi nie ma jeszcze na `main`. Opis projektu jest w [README.md](README.md).
 
 ## Cel
 
@@ -11,127 +12,102 @@ Jeden łazik, który łączy oba mechanizmy:
 | **Znane:** stromizna, ostre skały, piasek, cień, pył | reguły rozmyte (fuzzy logic) | z góry, od projektanta |
 | **Niespodziewane:** deszcz meteorytów, burza z piorunami, lawina kamieni, osunięcie się ziemi | lęk warunkowy | z doświadczenia: kojarzy zdarzenie z sygnałem, który je poprzedził, i później reaguje na sam sygnał |
 
+Projekt opiera się na lęku warunkowym z artykułów Bieleckich (2017, 2025). Modelu odruchów i automatyzacji (Bielecki
+2014) w nim nie ma.
+
 ## Gdzie jesteśmy
 
-Oba mechanizmy działają i są przebadane, ale każdy w osobnym łaziku. Trybu, który je łączy, jeszcze nie ma. Z czterech
-niespodziewanych zagrożeń w samej symulacji działa jedno: deszcz meteorytów.
+Taki łazik już jest: tryb `hybrid` ocenia teren regułami rozmytymi i uczy się bać znaku na niebie. Z czterech
+niespodziewanych zagrożeń w samej symulacji działa jednak tylko deszcz meteorytów. Pozostałe trzy są pokazami w
+przeglądarce.
 
 | Element | Stan |
 |---|---|
 | Wszystko z poprzedniego repozytorium: mapy Marsa i Atakamy, fizyka jazdy, homeostat, pamięć lęku, rój, badania | ✅ na `main` |
 | Reguły rozmyte dla znanych zagrożeń (`fuzzy`) | ✅ na `main` |
-| Deszcz meteorytów w symulacji: sygnał na niebie, lęk warunkowy, wygaszanie, schronienie (`emotional`, `swarm_emotional`) | ✅ na `main` |
-| Animacje 3D czterech niespodziewanych zagrożeń (Wiktor) | ✅ na `main`, ale to tylko obraz: nie wpływają na symulację |
-| Mapa z wąwozami | 🟡 na gałęzi `robert`, niescalona; próbne scalenie działa (etap 1) |
-| Burza z piorunami, lawina i osunięcie w symulacji | ❌ są tylko animacje |
-| Tryb łączony: reguły rozmyte i lęk warunkowy w jednym łaziku | ❌ nie ma; prototyp poza repozytorium działa (etap 2) |
-| Badania trybu łączonego | ❌ |
+| Deszcz meteorytów w symulacji: znak na niebie, lęk warunkowy, wygaszanie, schronienie | ✅ na `main` |
+| Pole rażenia meteorytu: trafienie centralne niszczy łazika, odłamki sięgają 2 pól | ✅ na `feature/gorge-map` |
+| Tryb łączony `hybrid` | ✅ na `feature/gorge-map` |
+| Ładowanie: łazik nie ładuje się przy burzy pyłowej, jeśli bateria starczy na odjazd | ✅ na `feature/gorge-map` |
+| Mapa z wąwozami (gałąź `robert`) | ✅ scalona na `feature/gorge-map`; pokazy zagrożeń nie korzystają jeszcze z wąwozu |
+| Animacje Wiktora: deszcz meteorytów działa na łazika symulacji, burza, osunięcie i lawina pokazują lęk warunkowy | ✅ na `feature/gorge-map` |
+| Burza z piorunami, lawina i osunięcie w symulacji | ❌ są tylko pokazy |
+| Badania trybu łączonego | 🟡 tylko deszcz meteorytów (`uv run study --parts meteors`) |
 
 ## Kolejność prac
 
-| Etap | Co daje | Czego wymaga |
-|---|---|---|
-| 1. Mapa z wąwozami na `main` | teren, na którym lawina i osunięcie mają sens | – |
-| 2. Tryb łączony | docelowy łazik, na początek z deszczem meteorytów | – |
-| 3. Pozostałe niespodziewane zagrożenia w symulacji | łazik może się ich uczyć | etap 1 (lawina, osunięcie) |
-| 4. Badania | odpowiedź, czy połączenie jest lepsze niż każdy mechanizm osobno | etap 2, w pełnej wersji także 3 |
-| 5. Porządki | – | – |
+| Etap | Co daje | Czego wymaga | Stan |
+|---|---|---|---|
+| 1. Mapa z wąwozami | teren, na którym lawina i osunięcie mają sens | – | prawie gotowe |
+| 2. Tryb łączony | docelowy łazik, na początek z deszczem meteorytów | – | gotowe |
+| 3. Pozostałe niespodziewane zagrożenia w symulacji | łazik może się ich uczyć | etap 1 (lawina, osunięcie) | do zrobienia |
+| 4. Badania | odpowiedź, czy połączenie jest lepsze niż każdy mechanizm osobno | etap 2, w pełnej wersji także 3 | w toku |
+| 5. Porządki | – | – | w toku |
 
-Etapy 1 i 2 nie zależą od siebie, można je robić równolegle.
+Najpierw trzeba przejrzeć `feature/gorge-map` i scalić ją z `main`.
 
-## Etap 1. Mapa z wąwozami na `main`
+## Etap 1. Mapa z wąwozami
 
-Gałąź `robert` ma generator terenu (`--map procedural`) i sieć wąwozów (`--gorges`). Powstała przed meteorytami i
-animacjami, więc ich nie ma.
+Gałąź `robert` ma generator terenu (`--map procedural`) i sieć wąwozów (`--gorges`). Na `feature/gorge-map` jest scalona
+z meteorytami i animacjami.
 
-Próbne scalenie w kopii poza repozytorium działa: w przeglądarce widać wąwóz, łazika, schronienia i deszcz meteorytów z
-symulacji. Przechodzą wszystkie testy JS (31) i 305 z 311 testów Pythona. Z pozostałych 6 trzy nie przechodzą już na
-gałęzi, a w trzech wystarczy poprawić oczekiwany wynik.
-
-- [ ] **Scalić z `main`.** Konflikty są w 9 plikach: `README.md`, `root/run.py`, `server/server.py`,
-  `server/terrain_data.py`, `src/model/model.py`, `tests/test_server_simulation_api.py`, `RoverLayer.js`,
-  `TerrainScene.js` i `TerrainRenderer.js`. Wystarczy połączyć obie strony, z trzema wyjątkami:
-  - `README.md`: zostaje wersja z `main`, a opis wąwozów trafia do rozdziału 6.11;
-  - `TerrainScene.js`: zostaje oświetlenie z gałęzi, ale pola `hemiLight` i `sunLight` muszą istnieć, bo przyciemnia je
-    animacja burzy;
-  - `server/server.py`: ręczna lista `STATIC_FILES` z `main` znika, bo gałąź sama znajduje pliki strony.
-- [ ] **Poprawić 3 testy po scaleniu:** `test_disabled_procedural_output_matches_pre_gorge_baseline` (nowy skrót
-  konfiguracji), `test_non_gorge_payload_keeps_its_existing_shape` (doszło pole `shelters`) i
-  `test_every_imported_viewer_module_is_served` (sprawdza usuniętą listę plików).
-- [ ] **Naprawić generator.** Na gałęzi nie przechodzą 3 testy w `tests/test_procedural_gorges.py`:
-  `test_gorge_dimensions_and_wall_thickness[20-0-full-1]` oraz `test_gorge_floor_edges_and_ramp_landings` dla `14-full`
-  i `17-full`. Dokument gałęzi podaje, że przechodzą wszystkie; sprawdzono na Pythonie 3.13 z bibliotekami z `uv.lock`.
-  Przyczyna to `RuntimeError` w `src/environment/gorge_heights.py`, gdy nie ma miejsca na łagodną rampę. Na mapach 50×50
-  z ziarnami 0–99 generator zatrzymuje się dla 14, 17, 29 i 34 (`full`) oraz 29 (`partial`).
-- [ ] **Dopasować scenariusze do wąwozu.** Dziś go nie widzą: *Carve ravine* nie daje żadnego efektu, lawina i osunięcie
-  odtwarzają się na płaskim terenie obok, a w scenariuszach meteorytów i burzy łazik wjeżdża w wąwóz i znika za ścianą
-  (sprawdzone na ziarnie 7). Scenariusze zmieniają wysokość pojedynczych pól (`TerrainRenderer.setHeight`), a wąwóz z
-  gałęzi jest jedną siatką. Najlepiej, żeby korzystały z gotowego wąwozu, zamiast wycinać własny.
-- [ ] **Rozsunąć panele.** Panel wąwozów zasłania dół panelu scenariuszy: w `server/styles.css` oba są przypięte do
-  lewego dolnego rogu.
+- [x] **Scalić** (045df0f). Konflikty w 9 plikach rozwiązane zgodnie z planem: opis wąwozów w README 6.11, oświetlenie z
+  gałęzi z polami `hemiLight` i `sunLight`, bez ręcznej listy `STATIC_FILES`.
+- [x] **Poprawić 3 testy po scaleniu:** nowy skrót konfiguracji, pole `shelters` w danych terenu i usunięta lista
+  plików.
+- [x] **Naprawić generator** (601ca9f). Gdy układ wąwozów nie daje się dokończyć, generator losuje kolejny z tego samego
+  ziarna, do 20 razy. Z 1400 map 1353 są identyczne jak wcześniej, a 47 błędnych działa po 2–3 próbach.
+- [x] **Rozsunąć panele** i **poprawić `--config`** (819b559): `--gorges` i `--gorge-extent` nadpisują zapisaną
+  konfigurację tylko wtedy, gdy je podano.
+- [ ] **Dopasować pokazy do wąwozu.** Pokazy osunięcia i lawiny wycinają własny wąwóz (*Carve ravine*) obok łazika, a
+  wąwóz z mapy jest jedną siatką i scenariusze go nie widzą. Najlepiej, żeby korzystały z gotowego wąwozu.
 - [ ] **Ustalić, co w wąwozie jest schronieniem.** Dziś to bezpieczny regolit przy głazach lub stromej ścianie. Na dnie
-  wąwozu takich pól jest tylko 4–8% (sprawdzone na 6 mapach), choć ściany zasłaniają tam część nieba.
-- [ ] **Poprawić `--config`:** w `simulate` i `batch-run` z gałęzi flaga `--gorges` ma wartość domyślną „wyłączone” i
-  nadpisuje nią zapisaną konfigurację.
+  wąwozu takich pól jest tylko 4–8% (sprawdzone na 6 mapach), choć ściany zasłaniają tam część nieba. Przy lawinie
+  podnóże ściany jest za to najgorszym miejscem (etap 3).
+- [ ] **Nachylenie na mapach generowanych.** Generator nadaje nachylenie niezależnie od klasy terenu, więc bezpieczny
+  regolit bywa stromy. Dlatego 65–88% łazików z lękiem uczy się tam bać bezpiecznego gruntu.
+- [ ] **Poprawić raport `uv run validate`.** Zdanie, że kontrole a–d przechodzą na mapach generowanych, nie jest prawdą
+  dla ziaren 25 i 60 (`full`): nie ma przejazdu z południa na północ, choć prawie cały przejezdny teren jest połączony.
+  Na mniejszych mapach kontrole przejazdu zawodzą częściej: 5–10% przy 20–40 polach i 18% przy 16.
 
-**Gotowe, gdy:** ziarna 0–99 generują się w obu wariantach, wszystkie testy przechodzą na `main`, a lawina i osunięcie
-odtwarzają się w prawdziwym wąwozie.
+**Gotowe, gdy:** wszystkie testy przechodzą na `main`, a lawina i osunięcie odtwarzają się w prawdziwym wąwozie.
 
 ## Etap 2. Tryb łączony
 
-Nazwa robocza: `hybrid`. Teren ocenia jak `fuzzy`, na sygnał reaguje jak `emotional`.
+Tryb `hybrid` ocenia teren tak jak `fuzzy`, a na znak na niebie reaguje tak jak `emotional`.
 
-- [ ] **Dodać tryb:** `NAVIGATION_MODES` w `config/config.py`, `NavigationMode` w `src/navigation/types.py`, klasa i
-  wpis w `STRATEGY_CLASSES` w `src/navigation/strategies.py`, listy `choices` w `root/run.py` i `root/batch_run.py`,
-  opis flagi w `server/server.py`, kolor w `src/analytics/plots.py`.
-- [ ] **Rozdzielić przełącznik lęku** w `src/agents/rover.py`. Dziś `emotional_enabled` włącza naraz lęk przed terenem i
-  lęk przed sygnałem, a tryb łączony potrzebuje tylko drugiego.
-- [ ] **Połączyć reakcje:** koszt trasy i odwrót z `FuzzyStrategy`, reakcja na niebo z `EmotionalStrategy`.
-- [ ] **Ustalić pierwszeństwo.** Propozycja: ucieczka przed trwającym zdarzeniem → odwrót z groźnego terenu → reakcja na
-  sam sygnał → ładowanie → dalsza jazda. Dziś odwrót wyprzedza sygnał tylko wtedy, gdy wynika z wyuczonego lęku
-  (`observation.retreat_required`), a odwrót z reguły rozmytej z sygnałem przegrywa.
-- [ ] **Dodać punkt odniesienia: `fuzzy` bez reguły o znaku na niebie.** Obecny `fuzzy` zna ten znak z góry, więc deszcz
-  meteorytów nie jest dla niego niespodziewany.
-- [ ] **Napisać testy:** bez meteorytów tryb łączony jedzie dokładnie tak jak `fuzzy`; z meteorytami uczy się znaku i go
-  zapomina; reakcje mają ustalone pierwszeństwo; pozostałe tryby się nie zmieniają
-  (`tests/test_regression_baseline.py`).
-- [ ] **Dopisać tryb do README:** 1.3, 4.2, 8.1 i 8.6.
-
-**Gotowe, gdy:** powyższe testy przechodzą, a `uv run server --navigation-mode hybrid --rovers 1 --meteors` działa w
-podglądzie 3D.
-
-### Wyniki prototypu
-
-Najprostsza wersja tego trybu, około 50 zmienionych linii w kopii poza repozytorium, już działa. Przeżywalność w
-protokole `study --parts conditioning`, po 60 przejazdów na mapę, ziarna kalibracyjne 0–59:
-
-| Łazik | Mars: deszcz jak dziś | Mars: 4× silniejszy | Atakama: deszcz jak dziś | Atakama: 4× silniejszy |
-|---|---:|---:|---:|---:|
-| `emotional`: wszystkiego się uczy | 47% | 27% | 50% | 35% |
-| `fuzzy` bez reguły o znaku: zna tylko teren | 95% | 73% | 95% | 72% |
-| `fuzzy` z regułą: wie wszystko z góry | 90% | 83% | 95% | 83% |
-| **tryb łączony** | **92%** | **90%** | **97%** | **85%** |
-
-- **Znane zagrożenia:** tryb łączony radzi sobie tak jak `fuzzy`. Bez meteorytów oba jadą dokładnie tak samo (24 z 24
-  przejazdów).
-- **Niespodziewane zagrożenia:** lęk warunkowy pomaga, gdy są groźne. Przy dzisiejszym deszczu `fuzzy` bez reguły o
-  znaku i tak przeżywa 95% misji, więc nie ma czego poprawiać. Przy deszczu 4 razy silniejszym (8 uderzeń na krok
-  zamiast 2) tryb łączony przeżywa częściej na obu mapach (test McNemara: p = 0,006 na Marsie, p = 0,039 w Atakamie).
-- **Fałszywe alarmy:** tryb łączony stoi w schronieniu o połowę krócej niż `fuzzy` z regułą (1,3–1,6 kroku zamiast 2,9).
-
-To wynik wstępny: ziarna kalibracyjne, bez poprawki na liczbę porównań. Rozstrzygnie dopiero etap 4.
+- [x] **Dodać tryb** w `config/config.py`, `src/navigation/types.py`, `src/navigation/strategies.py`, `root/run.py`,
+  `root/batch_run.py`, `server/server.py` i `src/analytics/plots.py`.
+- [x] **Rozdzielić przełącznik lęku.** W `src/agents/rover.py` są dwa: `terrain_fear_enabled` (lęk przed terenem, tylko
+  `emotional` i `swarm_emotional`) i `sky_fear_enabled` (lęk przed znakiem, także `hybrid`).
+- [x] **Połączyć reakcje.** `HybridStrategy` to `FuzzyStrategy` z reakcją na niebo z `EmotionalStrategy`.
+- [x] **Ustalić pierwszeństwo.** Kolejność: zdarzenie na niebie (deszcz w zasięgu albo wyuczony znak), potem ładowanie,
+  odwrót z groźnego terenu i dalsza jazda. Droga do schronienia omija pola, z których łazik by się wycofał. Gdy żadne
+  znane schronienie nie leży w zasięgu 6 ruchów, łazik jedzie dalej z zadaniem, bo stanie w polu przed niczym nie
+  chroni. Na mapach 100–249 jazda dalej dała 46,7% przeżyć, a czekanie w miejscu 38,2% (p < 0,0001).
+- [x] **Punkt odniesienia `fuzzy` bez reguły o znaku.** To warunek *No sky response* w `study --parts meteors`: tryb
+  `hybrid` bez reakcji na niebo.
+- [x] **Testy:** bez meteorytów `hybrid` jedzie dokładnie tak jak `fuzzy`, uczy się znaku i go zapomina
+  (`tests/test_conditioned_fear_behavior.py`), a badanie liczy się poprawnie (`tests/test_study_conditioning.py`).
+  Wzorzec regresji (`tests/test_regression_baseline.py`) zapisano na nowo, bo zmiana ładowania dotyczy wszystkich
+  trybów.
+- [x] **Opisać tryb w README.**
 
 ## Etap 3. Pozostałe niespodziewane zagrożenia w symulacji
 
 Żeby łazik mógł się bać burzy z piorunami, lawiny i osunięcia, muszą one stać się zdarzeniami w Pythonie, tak jak deszcz
-meteorytów. Sygnały i reakcje są opisane w [docs/scenariusze_odruchy.md](docs/scenariusze_odruchy.md) (S2–S4).
+meteorytów. Sygnały i reakcje są opisane w [docs/scenariusze_lek_warunkowy.md](docs/scenariusze_lek_warunkowy.md)
+(S2–S4).
 
 | Zagrożenie | Sygnał | Skutek | Reakcja na sygnał | Największa trudność |
 |---|---|---|---|---|
-| Burza z piorunami | niebo ciemnieje, rośnie pole elektryczne | spalona elektronika | tryb bezpieczny: stop, maszt w dół | burza pyłowa jest dziś nieruchomą klasą terenu, a łazik nie ma czujnika pola ani stanu elektroniki |
+| Burza z piorunami | niebo ciemnieje, rośnie pole elektryczne | spalona elektronika | wycofanie się, zanim uderzy piorun; gdy burza objęła całą okolicę: stop, maszt w dół | burza pyłowa jest dziś nieruchomą klasą terenu, a łazik nie ma czujnika pola ani stanu elektroniki |
 | Lawina kamieni | dudnienie i drgania | uszkodzony kadłub, zasypana droga | wyjazd z wąwozu | pole przy stromej ścianie to dziś schronienie przed meteorytami, a przy lawinie najgorsze miejsce |
 | Osunięcie się ziemi | przechył, koła tracą podparcie | upadek, wywrócenie, oberwana krawędź | cofnięcie na ostatnie pewne pole | zdarzenie obejmuje jedno pole i trwa ułamek sekundy |
 
+- [x] **Przerobić animacje z modelu odruchów na lęk warunkowy.** Deszcz meteorytów z panelu działa na łazika symulacji.
+  Burza, osunięcie i lawina to pokazy: za pierwszym razem łazik obrywa i zapamiętuje okoliczności, a następnym razem
+  wycofuje się w porę.
 - [ ] **Uogólnić zdarzenia.** `EnvironmentEvents` (`src/environment/events.py`) obsługuje tylko meteoryty. Każdy rodzaj
   potrzebuje własnego sygnału, strefy, skutku, harmonogramu i fałszywego alarmu.
 - [ ] **Osobne skojarzenie i osobna reakcja dla każdego sygnału.** Dziś pamięć sygnałów (`cue_memory` w
@@ -139,10 +115,10 @@ meteorytów. Sygnały i reakcje są opisane w [docs/scenariusze_odruchy.md](docs
 - [ ] **Teren zmienny w trakcie misji** (głazy po lawinie, oberwana krawędź). Dziś zbiór pól przejezdnych
   (`traversable_cells` w `src/model/model.py`) jest stały, a serwer wysyła teren raz na ziarno
   (`server/simulation_runtime.py`).
-- [ ] **Ustalić skalę czasu.** W animacjach łazik ma na reakcję od 0,45 do 1 s, a jeden krok symulacji to przejazd przez
+- [ ] **Ustalić skalę czasu.** W pokazach łazik ma na reakcję od 0,45 do 1 s, a jeden krok symulacji to przejazd przez
   pole wielkości 20–50 m. Sygnał musi więc trwać kilka kroków, tak jak 3 kroki ostrzeżenia przed meteorytami.
-- [ ] **Podłączyć animacje do symulacji.** Dziś odtwarza je osobny łazik sterowany w JS. Zdarzenia z Pythona powinny
-  uruchamiać te same efekty, tak jak `EnvironmentLayer.js` pokazuje uderzenia meteorytów.
+- [ ] **Podłączyć pokazy do symulacji.** Zdarzenia z Pythona powinny uruchamiać te same efekty, tak jak
+  `EnvironmentLayer.js` pokazuje uderzenia meteorytów i ich pole rażenia.
 - [ ] **Flagi, miary i testy** dla każdego zagrożenia. Z wyłączonymi zdarzeniami wyniki mają zostać takie jak dziś.
 
 Najprościej zacząć od burzy z piorunami: nie wymaga wąwozów ani zmian terenu.
@@ -152,26 +128,52 @@ sygnał i przestaje, gdy sygnał niczego już nie zapowiada.
 
 ## Etap 4. Badania
 
-- [ ] **Wzmocnić zagrożenie** w protokole `conditioning` (`CONDITIONING_METEOR` w `root/study.py`). Przy 2 uderzeniach
-  na krok zysku z uczenia nie widać, przy 8 już tak (wyniki prototypu w etapie 2).
-- [ ] **Dodać tryb do badań:** `VARIANTS` w `root/analyze.py`, `SWARM_CONDITIONS`, `CONDITIONING_CONDITIONS` i
-  `CONDITIONING_COMPARISONS` w `root/study.py`.
-- [ ] **Porównać pięć łazików:** zwykły (`online`), `fuzzy` bez reguły o znaku (zna tylko teren), `fuzzy` z regułą (wie
-  wszystko z góry), `emotional` (wszystkiego się uczy) i tryb łączony. Osobno: tryb łączony z lękiem także przed
-  terenem.
-- [ ] **Objąć badaniem misję z celami.** Dziś część `conditioning` bada tylko eksplorację.
-- [ ] **Policzyć wyniki końcowe** na mapach odłożonych (ziarna od 1000), na Marsie, Atakamie i mapie z wąwozami, z
-  testami parowanymi i poprawką Holma. Parametry dobierać wyłącznie na ziarnach 0–99.
+- [x] **Wzmocnić zagrożenie.** Meteoryt ma pole rażenia: trafienie centralne niszczy łazika, a odłamki odbierają 35
+  punktów kadłuba na sąsiednim polu i 8,75 dwa pola dalej. Część `meteors` badania sprawdza od 1 do 8 meteorytów na
+  krok. Domyślnie zostają 2 na krok (16 na deszcz), bo przy tej gęstości reakcje różnią się najbardziej.
+- [x] **Przeżycie przy rosnącej liczbie meteorytów** (`uv run study --parts meteors`, mapy odłożone): wyniki niżej.
+- [ ] **Dodać tryb do pozostałych badań:** `VARIANTS` w `root/analyze.py`, `SWARM_CONDITIONS` i
+  `CONDITIONING_CONDITIONS` w `root/study.py`.
+- [ ] **Porównać pełne łaziki:** zwykły (`online`), `fuzzy`, `emotional` i tryb łączony, także z lękiem przed terenem.
+  Część `meteors` porównuje na razie tylko reakcje na niebo przy tych samych regułach dla terenu.
+- [ ] **Objąć badaniem misję z celami.** Części `conditioning` i `meteors` badają tylko eksplorację.
+- [ ] **Policzyć wyniki na mapie z wąwozami**, z testami parowanymi i poprawką Holma. Parametry dobierać wyłącznie na
+  ziarnach 0–99.
+
+### Wyniki: przeżycie przy rosnącej liczbie meteorytów
+
+`uv run study --parts meteors -n 200` na mapach odłożonych (ziarna 1000–1199), 9600 symulacji na mapę, 15 grudnia
+2026. Jeden łazik w eksploracji; teren oceniają wszędzie te same reguły fuzzy, a łaziki różnią się tylko reakcją na
+niebo. Przeżycie przy domyślnych 2 meteorytach na krok (16 na deszcz), Mars / Atakama:
+
+| Reakcja na niebo | 5 deszczy + 5 fałszywych alarmów | 10 deszczy |
+|---|---|---|
+| Brak | 61,0% / 49,5% | 28,0% / 25,0% |
+| Tylko wrodzona (schronienie, gdy meteoryty już spadają) | 73,0% / 71,5% | 38,5% / 44,5% |
+| Lęk warunkowy (tryb `hybrid`) | 83,0% / 80,0% | 60,5% / 62,0% |
+| Stała reguła (`fuzzy`, schronienie przy każdym znaku) | 88,5% / 84,5% | 62,0% / 62,5% |
+
+Średnio po wszystkich gęstościach (1–8 meteorytów na krok; test Wilcoxona po mapach, poprawka Holma):
+
+- lęk warunkowy przeżywa częściej niż sama reakcja wrodzona: o 8 punktów procentowych przy 5 deszczach i 5 fałszywych
+  alarmach na obu mapach, o 9 (Mars) i 7 (Atakama) przy 10 deszczach, wszędzie p < 0,001;
+- przy samych deszczach dorównuje stałej regule (reguła +3 punkty, różnica nieistotna). Po fałszywych alarmach reguła
+  wygrywa o 7–8 punktów (p < 0,001), bo alarmy wygaszają lęk przed ostatnim deszczem;
+- za to przy fałszywym alarmie łazik z lękiem spędza w schronieniu 1,2–1,8 kroku, a reguła 2,3–2,6;
+- przy 6–8 meteorytach na krok każda reakcja traci większość łazików (przeżycie najwyżej 44%), więc gęstszy deszcz nie
+  rozróżnia reakcji lepiej. Lęk warunkowy najbardziej różni się od reakcji wrodzonej przy 2 meteorytach na krok (10
+  deszczy: +22 punkty na Marsie, +17,5 w Atakamie), dlatego to zostaje domyślną gęstością.
 
 **Tezy do sprawdzenia:**
 
-1. na znanym terenie tryb łączony przeżywa nie rzadziej niż `fuzzy` i częściej niż `emotional`;
-2. przy niespodziewanych zagrożeniach traci mniej niż `fuzzy` bez reguły o znaku;
-3. po fałszywych alarmach marnuje mniej kroków niż `fuzzy` ze stałą regułą.
+1. na znanym terenie tryb łączony przeżywa nie rzadziej niż `fuzzy` i częściej niż `emotional` (bez zdarzeń na niebie
+   jedzie dokładnie jak `fuzzy`);
+2. przy niespodziewanych zagrożeniach traci mniej niż `fuzzy` bez reguły o znaku (potwierdzone dla deszczu meteorytów);
+3. po fałszywych alarmach marnuje mniej kroków niż `fuzzy` ze stałą regułą (potwierdzone dla deszczu meteorytów).
 
 ## Etap 5. Porządki
 
-- [ ] `show_map.py`: usunąć `print("aaaa…")` z początku `visualize_map`.
+- [x] `show_map.py`: usunięte `print("aaaa…")`.
 - [ ] `pyproject.toml`: nazwa i opis są jeszcze z poprzedniego repozytorium.
 - [ ] `root/batch_run.py`: komunikat każe czekać na `TODO(Karol)`, choć wszystkie strategie już istnieją.
 - [ ] `root/run.py`: rozstrzygnąć, czy `TODO(Marek)` (gotowe zestawy misji na prezentację) jest jeszcze potrzebne.
@@ -185,9 +187,12 @@ sygnał i przestaje, gdy sygnał niczego już nie zapowiada.
 
 1. **Czy tryb łączony ma się bać także terenu?** Propozycja: na początek nie. W prototypie nie dało to istotnej różnicy
    (Mars 92% bez lęku przed terenem i 97% z nim, Atakama 97% w obu wersjach).
-2. **Lęk czy odruch przy burzy z piorunami?** Cel mówi o lęku warunkowym, a opis scenariusza S2 w
-   [docs/scenariusze_odruchy.md](docs/scenariusze_odruchy.md) uznaje za konieczny odruch bezwarunkowy, bo trafień jest
-   za mało, żeby się nauczyć. Propozycja: uczyć się lęku przed wczesnym sygnałem (ciemniejące niebo), a odruch zostawić
-   na ostatnią chwilę.
-3. **Czy odruchy i automatyzacja (Bielecki 2014) mają wejść do symulacji w Pythonie,** czy zostają w animacjach?
-   Propozycja: zostawić w animacjach do końca etapu 4.
+2. **Jak łazik ma się uczyć burzy z piorunami, skoro trafień jest mało?** Propozycja: uczyć się lęku przed wczesnym
+   sygnałem (ciemniejące niebo, rosnące pole). Wystarczy jedno wyładowanie, jeśli elektronika je przetrwa.
+3. **Gdzie chować się przed deszczem w wąwozie?** Podnóże ściany osłania przed meteorytami, ale przy lawinie jest
+   najgorszym miejscem. Wybór schronienia musi uwzględniać oba zagrożenia (etap 3).
+4. **Jak porównywać warianty po zmianie ładowania?** Łazik nie ładuje się już przy burzy pyłowej, jeśli bateria
+   starczy na odjazd. Dzięki temu mniej stoi i więcej jeździ: odkrywa więcej terenu, ale w eksploracji ograniczonej do
+   500 kroków przeżywa rzadziej (łazik z lękiem: Mars 48,6% → 42,4%, Atakama 57,2% → 47,4%). Przy równym przejechanym
+   dystansie przeżycie jest prawie takie samo, a w teście z celami nic się nie zmieniło. Propozycja: podawać obok
+   przeżycia na koniec misji także przeżycie przy równym dystansie (Kaplan–Meier po ruchach).
