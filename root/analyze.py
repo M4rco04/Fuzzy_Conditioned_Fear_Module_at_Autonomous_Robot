@@ -83,8 +83,10 @@ def _run_one(task: tuple[SimulationConfig, str, str, int, str, int]) -> dict[str
     )
     curve: list[tuple[int, float, float, float]] = []
     meteors = bool(model.config.meteor.enabled)
-    # Mean association with the sky sign and summed exposure to showers after
-    # each step (meteor studies).
+    # Mean association with the sky sign of the rovers still operational (NaN
+    # when none is: a destroyed rover keeps its last value and would hide the
+    # extinction) and summed exposure to showers after each step (meteor
+    # studies).
     cue_curve: list[float] = []
     exposure_curve: list[int] = []
     # Cumulative per-step sums over the rovers (for measures per sky event
@@ -96,10 +98,11 @@ def _run_one(task: tuple[SimulationConfig, str, str, int, str, int]) -> dict[str
         model.step()
         if meteors:
             rovers_now = model.rovers()
+            acting = [r for r in rovers_now if _operational(r)]
             cue_curve.append(
-                sum(r.cue_association() for r in rovers_now) / len(rovers_now)
-                if rovers_now
-                else 0.0
+                sum(r.cue_association() for r in acting) / len(acting)
+                if acting
+                else float("nan")
             )
             exposure_curve.append(sum(r.exposed_shower_steps for r in rovers_now))
             shower_damage_curve.append(

@@ -183,7 +183,8 @@ def _task(task: tuple[str, str, float | None, SimulationConfig, str, str, int, s
     episode = result["episode"]
     episode.update(part=part, condition=condition, value=value)
     if part == "conditioning":
-        # Association curve at fixed steps (last value carried to the end).
+        # Association curve at fixed steps; the last value is carried to the
+        # end (NaN when the run ended because no rover was operational).
         curve = result["cue_curve"] or [0.0]
         for step in range(CUE_CHECKPOINT, config.max_steps + 1, CUE_CHECKPOINT):
             episode[f"cue_v_{step:04d}"] = curve[min(step, len(curve)) - 1]
@@ -465,18 +466,20 @@ def conditioning_rows(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 def conditioning_curve(frame: pd.DataFrame) -> pd.DataFrame:
-    """Mean association with the sky sign per condition and step."""
+    """Mean association with the sky sign per condition and step, over the
+    simulations with a rover still operational at that step (``n``)."""
 
     columns = sorted(c for c in frame.columns if c.startswith("cue_v_"))
     rows = []
     for condition, group in frame.groupby("condition", sort=False):
         for column in columns:
-            values = group[column].astype(float)
+            values = group[column].astype(float).dropna()
             rows.append({
                 "condition": condition,
                 "step": int(column.removeprefix("cue_v_")),
-                "mean": float(values.mean()),
+                "mean": float(values.mean()) if len(values) else float("nan"),
                 "sem": float(values.sem()) if len(values) > 1 else 0.0,
+                "n": len(values),
             })
     return pd.DataFrame(rows)
 
@@ -555,6 +558,12 @@ def meteor_tests(frame: pd.DataFrame) -> pd.DataFrame:
 # ----------------------------------------------------------------------
 # Report
 # ----------------------------------------------------------------------
+def _num(value: float, digits: int = 2) -> str:
+    """A mean for a table; a dash where no rover was left to measure it."""
+
+    return "–" if pd.isna(value) else f"{value:.{digits}f}"
+
+
 def _pct(rate: float, low: float, high: float) -> str:
     return f"{100 * rate:.1f}% [{100 * low:.0f}–{100 * high:.0f}]"
 
@@ -678,15 +687,16 @@ def write_report(out: Path, args: argparse.Namespace, results: dict[str, Any], s
              "Meteor hits / rover", "Damage / shower faced",
              "Shelter steps / false alarm faced", "Final association V", "Trials paired / unpaired"],
             [[r.condition, _pct(r.survival_rate, r.survival_ci_low, r.survival_ci_high),
-              f"{r.exposed_learnt_mean:.2f} / {r.exposed_after_extinction_mean:.2f}",
+              f"{_num(r.exposed_learnt_mean)} / {_num(r.exposed_after_extinction_mean)}",
               f"{r.meteor_hits_mean:.2f}",
               f"{r.damage_per_shower_mean:.2f} ± {1.96 * (r.damage_per_shower_sem if r.damage_per_shower_sem == r.damage_per_shower_sem else 0):.2f}",
-              f"{r.shelter_per_false_alarm_mean:.2f}", f"{r.cue_association_mean:.2f}",
+              _num(r.shelter_per_false_alarm_mean), f"{r.cue_association_mean:.2f}",
               f"{r.paired_trials_mean:.1f} / {r.unpaired_trials_mean:.1f}"]
              for r in rates.itertuples()]))
         text += ["", ("Association V fades slowly between trials (`ConditionedFearConfig.decay`); "
                       "the swarm also learns from radio packets."), "",
-                 "Association V with the sky sign (mean over simulations):", ""]
+                 ("Association V with the sky sign (mean over the rovers still operational; a destroyed "
+                  "rover keeps its last V and would hide the extinction):"), ""]
         conditioned = curve[curve["condition"] == CONDITIONED]
         marks = sorted({s + CONDITIONING_METEOR.warning_steps + CONDITIONING_METEOR.duration_steps + CUE_CHECKPOINT
                         for s in CONDITIONING_SHOWERS} | {s + CONDITIONING_METEOR.warning_steps + CUE_CHECKPOINT
@@ -695,8 +705,9 @@ def write_report(out: Path, args: argparse.Namespace, results: dict[str, Any], s
         for mark in marks:
             row = conditioned[conditioned["step"] >= mark].head(1)
             if not row.empty:
-                points.append([str(int(row["step"].iloc[0])), f"{row['mean'].iloc[0]:.3f}"])
-        text.append(_table(["Step", f"V ({CONDITIONED})"], points))
+                points.append([str(int(row["step"].iloc[0])), _num(row["mean"].iloc[0], 3),
+                               str(int(row["n"].iloc[0]))])
+        text.append(_table(["Step", f"V ({CONDITIONED})", "Rovers operational"], points))
         text += ["", "Paired tests:", "", _test_table(tests), "",
                  "![conditioned fear](plots/conditioning.png)", ""]
     if "meteors" in results:
@@ -730,8 +741,7 @@ def write_report(out: Path, args: argparse.Namespace, results: dict[str, Any], s
                 return "–"
             if len(columns) == 3:
                 return _pct(*row[list(columns)].iloc[0])
-            value = row[columns[0]].iloc[0]
-            return "–" if pd.isna(value) else f"{value:.2f}"
+            return _num(row[columns[0]].iloc[0])
 
         headers = ["Protocol", "Meteorites / step (/ shower)", *conditions]
         for title, columns in (

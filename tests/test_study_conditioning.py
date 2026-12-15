@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from itertools import pairwise
 
 import pandas as pd
@@ -62,6 +63,48 @@ def test_tables_are_per_rover_and_the_curve_follows_the_protocol():
     learner = curve[curve["condition"] == study.CONDITIONED].sort_values("step")
     assert list(learner["step"]) == [10, 20, 30, 40]
     assert list(learner["mean"]) == [0.0, 0.35, 0.58, 0.46]
+
+
+def test_the_curve_follows_only_the_rovers_still_operational():
+    nan = float("nan")
+    frame = pd.DataFrame([
+        _episode(study.CONDITIONED, 1, 1, 6.0, 2, [0.0, 0.5, 0.4, 0.32]),
+        # Destroyed with V = 1 after the second checkpoint: not a rover that
+        # failed to unlearn the sign.
+        _episode(study.CONDITIONED, 2, 1, 6.0, 0, [0.0, 1.0, nan, nan]),
+    ])
+    learner = study.conditioning_curve(frame).sort_values("step")
+    assert list(learner["mean"]) == [0.0, 0.75, 0.4, 0.32]
+    assert list(learner["n"]) == [2, 2, 1, 1]
+
+
+def test_a_destroyed_rover_leaves_the_association_curve(monkeypatch):
+    from root import analyze
+
+    config = study._apply(
+        SimulationConfig(width=30, height=30, max_steps=60, exploration_budget=60),
+        {"meteor": study.CONDITIONING_METEOR,
+         "conditioned_fear": study.ConditionedFearConfig(enabled=True)},
+    )
+    build = analyze.MarsSimulation
+
+    def destroyed_at_step_20(config):
+        model = build(config=config)
+        step = model.step
+
+        def step_and_destroy():
+            step()
+            if model.step_count == 20:
+                for rover in model.rovers():
+                    rover.is_destroyed = True
+
+        model.step = step_and_destroy
+        return model
+
+    monkeypatch.setattr(analyze, "MarsSimulation", destroyed_at_step_20)
+    curve = analyze._run_one((config, "emotional", "emotional", 1, "exploration", 3))["cue_curve"]
+    assert len(curve) >= 20
+    assert not math.isnan(curve[18]) and math.isnan(curve[19])
 
 
 def test_episode_columns_of_a_conditioning_run():
