@@ -7,7 +7,7 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
-from config.config import MAP_SOURCES, SimulationConfig
+from config.config import MAP_SOURCES, NAVIGATION_MODES, SimulationConfig
 from src.analytics.benchmark import BenchmarkManager, ExperimentSpec
 from src.analytics.reporting import print_summary
 from src.navigation.registry import available_strategies
@@ -28,7 +28,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--variants",
         nargs="+",
         default=["online", "emotional", "swarm_emotional"],
-        choices=("scaffold", "online", "emotional", "fuzzy", "swarm_emotional"),
+        choices=NAVIGATION_MODES,
     )
     parser.add_argument(
         "--mission-modes",
@@ -46,10 +46,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-steps", type=int, default=500)
     parser.add_argument("--map", dest="map_source", default=None,
                         choices=MAP_SOURCES,
-                        help="Terrain: mars (Jezero crater) or atacama (Atacama Desert). "
-                        "The seed picks the part of the map.")
+                        help="Terrain: mars (Jezero crater), atacama (Atacama Desert), "
+                        "or procedural. The seed picks a real-map window or generates "
+                        "procedural terrain.")
     parser.add_argument("--cell-m", type=float, default=None,
                         help="Size of one hex cell in metres (default: 50 mars, 20 atacama).")
+    parser.add_argument("--gorges", action=argparse.BooleanOptionalAction, default=None,
+                        help="Enable procedural gorge and canyon generation (needs --map procedural).")
+    parser.add_argument("--gorge-extent", choices=("full", "partial"), default=None,
+                        help="Procedural gorge extent: full trunk (default) or partial trunk.")
     parser.add_argument(
         "--smoke",
         action="store_true",
@@ -76,6 +81,10 @@ def main(argv: list[str] | None = None) -> int:
         targets=None,
         map_source=args.map_source or config.map_source,
         cell_m=args.cell_m if args.cell_m is not None else config.cell_m,
+        procedural_gorges_enabled=(
+            args.gorges if args.gorges is not None else config.procedural_gorges_enabled
+        ),
+        procedural_gorge_extent=args.gorge_extent or config.procedural_gorge_extent,
     )
     config.validate()
 

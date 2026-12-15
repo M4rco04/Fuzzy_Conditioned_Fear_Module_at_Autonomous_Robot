@@ -1,43 +1,60 @@
 /**
- * Runs the scripted 3D hazard scenarios (meteor shower, electrified dust
- * storm, ravine edge collapse with a fall, rock avalanche in the ravine)
- * with a dedicated scenario rover whose reactions are produced by the
- * automatization model of Bielecki (2014) - see ReflexController.js.
+ * Demonstrations of three hazards the simulation does not model yet: an
+ * electrified dust storm, a collapsing ravine edge and a rock avalanche in
+ * the ravine. A separate demonstration rover plays them, and its reactions
+ * come from conditioned fear (ConditionedFear.js; Bielecki et al. 2017,
+ * Bielecki & Bielecki 2025):
  *
- * Display only: the scenarios do not change the Python simulation.
+ *   - the first time, the signs that come before the accident mean nothing
+ *     to the rover: it drives on, is hurt, and the alarm stores the signs
+ *     held in its short-term memory as a danger pattern;
+ *   - the next time the same signs raise that fear, and the rover withdraws
+ *     before the accident happens.
+ *
+ * The hull is kept between runs until Reset, so the control rover without
+ * conditioned fear is destroyed by its fourth accident.
+ *
+ * Display only: nothing here changes the Python simulation. The meteor
+ * shower is not a demonstration: the hazard panel starts it in the
+ * simulation, where it hits the simulated rovers (src/environment/events.py).
  */
 import * as THREE from "three";
 import { RoverModel } from "../rover/RoverModel.js";
+import { ConditionedFear, RESPONSE_LEVEL } from "./ConditionedFear.js";
 import { EffectPool, GroundSampler, TerrainBody, clamp01, glowTexture, randRange, smokeTexture } from "./HazardFx.js";
-import { MeteorShower } from "./MeteorShower.js";
 import { Ravine } from "./Ravine.js";
-import { ReflexController } from "./ReflexController.js";
 import { RockAvalanche } from "./RockAvalanche.js";
 import { StormEffect } from "./StormEffect.js";
 
 const SCENARIO_ROVER_ID = 90;
 const FEAR_COLOR = 0xff5a4a;
+/** Hull lost in one accident: an alarm (stress 120), never fatal the first time. */
+export const DEMO_DAMAGE = 30;
 
 export const SCENARIOS = {
-  meteors: {
-    title: "Meteor shower",
-    hazard: "meteor",
-    summary: "Bolides strike around the rover; one is on a collision course. Evasion succeeds only if the reaction beats the flight time.",
-  },
   storm: {
     title: "Dust storm with lightning",
-    hazard: "lightning",
-    summary: "Visibility and solar charging collapse; an electric-field spike precedes a direct strike. Only a reflex isolates the power bus in time.",
+    hazard: "storm",
+    pattern: "the sky darkens, dust thickens, the solar current falls",
+    accident: "Lightning struck the mast",
+    withdrawal: "turns back out of the storm before the lightning",
+    summary: "A storm builds up around the rover; after a while lightning strikes the highest point around, the rover's mast.",
   },
   ravineFall: {
     title: "Ravine edge collapse",
     hazard: "edge",
-    summary: "The rover drives along the rim of a gorge; the edge gives way under its wheels. A reflex reverse saves it, a slow reaction ends in a fall.",
+    pattern: "cracks on the rim, the ground tilts towards the gorge",
+    accident: "The rim gave way under the wheels",
+    withdrawal: "moves away from the rim before it breaks",
+    summary: "The rover drives along the rim of a gorge; a little further on, the edge breaks off under it.",
   },
   avalanche: {
     title: "Rock avalanche in the ravine",
     hazard: "rockfall",
-    summary: "Driving along the gorge floor, the rover hears a rumble: boulders break off both rims. Retreat must start before the rocks land.",
+    pattern: "the ground trembles, dust trickles from the walls",
+    accident: "Boulders fell from the walls",
+    withdrawal: "reverses out of the gorge before the rocks fall",
+    summary: "The rover drives along the gorge floor; the walls start to tremble and then the rocks come down.",
   },
 };
 
@@ -53,13 +70,9 @@ export class HazardDirector {
     terrainScene.scene.add(this.group);
     this.ground = new GroundSampler(this.terrain, terrainScene.terrainRenderer);
     this.effects = new EffectPool(this.group);
-    this.reflex = new ReflexController();
+    this.fear = new ConditionedFear();
     const shake = (amount) => this.view.shake?.(amount);
     this.ravine = new Ravine(this.terrain, terrainScene.terrainRenderer, this.ground, this.effects);
-    this.meteors = new MeteorShower(this.group, this.ground, this.effects, {
-      shake,
-      onImpact: (meteor, point) => this._onMeteorImpact(meteor, point),
-    });
     this.storm = new StormEffect(terrainScene, this.group, this.effects, {
       shake,
       groundAt: (x, z) => this.ground.heightAt(x, z),
@@ -152,7 +165,6 @@ export class HazardDirector {
       }
     }
     this.ravine.update(dt);
-    this.meteors.update(dt);
     this.storm.update(dt);
     this.avalanche.update(dt);
     this.effects.update(dt);
@@ -166,7 +178,7 @@ export class HazardDirector {
   }
 
   // ------------------------------------------------------------------
-  // Scenario rover
+  // Demonstration rover
   // ------------------------------------------------------------------
   _spawnRover(position, heading = Math.PI / 2) {
     if (!this.rover) {
@@ -198,7 +210,6 @@ export class HazardDirector {
       stress: this.stress,
       mission_status: this.roverStatus ?? "active",
     });
-    this._hud({ battery: this.battery, stress: this.stress, status: this.roverStatus });
   }
 
   _setStress(value) {
@@ -221,7 +232,7 @@ export class HazardDirector {
     }
   }
 
-  /** Quick straight move (evasion / retreat). */
+  /** Quick straight move (getting back onto firm ground). */
   _dash(direction, distance, seconds, { faceForward = false } = {}) {
     const start = this.rover.group.position.clone();
     const end = start.clone().addScaledVector(direction.clone().setY(0).normalize(), distance);
@@ -380,6 +391,7 @@ export class HazardDirector {
     this.effects.flash(position, { color: 0xbfd8ff, size: 1.6, life: 0.3 });
   }
 
+  /** Red ring on the ground where the rover was hurt (the feared place). */
   _fearMark(position) {
     const mark = new THREE.Mesh(
       new THREE.RingGeometry(0.3, 0.42, 40),
@@ -393,56 +405,88 @@ export class HazardDirector {
   }
 
   // ------------------------------------------------------------------
-  // Reaction (paper mechanism)
+  // Conditioned fear (ConditionedFear.js)
   // ------------------------------------------------------------------
-  /**
-   * Runs the stimulus -> processing -> reaction pipeline. `act` is called
-   * when the selected level has finished processing.
-   */
-  _react(hazard, window, stimulus, act) {
-    const reaction = this.reflex.react(hazard, window);
-    this._setStress(Math.max(this.stress, 55));
-    this.rover?.pulseFear();
-    this._hud({
-      phase: "processing",
-      stimulus,
-      level: reaction.level.key,
-      levelLabel: reaction.level.label,
-      latency: reaction.latency,
-      window,
-      activation: reaction.activation,
-      outcome: null,
-      reactionStart: this.time,
-    });
-    this._log(`Stimulus: ${stimulus}`, "warn");
-    this._log(`${reaction.level.label}: reaction in ${reaction.latency.toFixed(2)} s (window ${window.toFixed(2)} s)`);
-    const token = this.token;
-    this.wait(reaction.latency).then(() => {
-      if (!this._alive(token)) {
-        return;
-      }
-      if (this.hud.phase !== "done") {
-        this._hud({ phase: "reacting" });
-      }
-      act(reaction);
-    });
-    return reaction;
+  _fearHud(scenario) {
+    const value = this.fear.fearOf(scenario.hazard);
+    return {
+      value,
+      threshold: RESPONSE_LEVEL,
+      text: this.fear.enabled ? `${value.toFixed(2)} (acts from ${RESPONSE_LEVEL.toFixed(2)})` : "off (control rover)",
+    };
   }
 
-  _outcome(reaction, success, text) {
-    this._hud({ phase: "done", outcome: success ? "survived" : "lost", outcomeText: text });
-    this._log(text, success ? "ok" : "bad");
-    if (reaction.level.key === "conditioned" || reaction.level.key === "unconditioned") {
-      if (success) {
-        this._log("Alarming stimulus: cognitive module reconnected as control unit to re-plan the route.");
-      } else {
-        this._log("Reflex inadequate: cognitive module back in the loop, reflexive module re-trained.", "warn");
-        this.reflex.reportFailure(reaction.hazard);
-      }
-    } else if (this.reflex.mode === "adaptive") {
-      const next = this.reflex.peek(reaction.hazard);
-      this._log(`Monitoring module: ${reaction.hazard} handled ${reaction.activation}x. Next reaction: ${next.label}.`);
+  /**
+   * The signs that come before the accident reach short-term memory. Returns
+   * true when the fear they raise makes the rover withdraw.
+   */
+  _sense(scenario) {
+    const fear = this.fear.fearOf(scenario.hazard);
+    const recognised = this.fear.recognises(scenario.hazard);
+    let response;
+    if (recognised) {
+      response = { text: scenario.withdrawal, tone: "ok" };
+    } else if (!this.fear.enabled) {
+      response = { text: "no conditioned fear: drives on", tone: "warn" };
+    } else if (fear > 0) {
+      response = { text: `fear ${fear.toFixed(2)} below ${RESPONSE_LEVEL.toFixed(2)}: drives on`, tone: "info" };
+    } else {
+      response = { text: "the signs mean nothing yet: drives on", tone: "info" };
     }
+    this._hud({
+      memory: { text: scenario.pattern, active: true },
+      fear: this._fearHud(scenario),
+      response,
+    });
+    this._log(`Short-term memory: ${scenario.pattern}.`, "warn");
+    if (recognised) {
+      // The pattern raises fear (stress), not an alarm.
+      this._setStress(40 * fear);
+      this.rover?.pulseFear();
+      this._log(`The pattern is feared (${fear.toFixed(2)}): the rover ${scenario.withdrawal}.`, "ok");
+    } else {
+      this._log(response.text.charAt(0).toUpperCase() + response.text.slice(1) + ".");
+    }
+    return recognised;
+  }
+
+  /** The accident hit the rover: damage, alarm, and the pattern stored. */
+  _hurt(scenario, where) {
+    const result = this.fear.hurt(scenario.hazard, DEMO_DAMAGE);
+    this._setStress(Math.min(100, result.stress));
+    if (where) {
+      this._fearMark(where);
+    }
+    let text;
+    let tone;
+    if (result.destroyed) {
+      text = `${scenario.accident}: hull −${DEMO_DAMAGE}, nothing left. Rover lost; a lost rover learns nothing.`;
+      tone = "bad";
+    } else if (result.learnt) {
+      text = `${scenario.accident}: hull −${DEMO_DAMAGE} (${result.hull} left), stress ${result.stress} ≥ 55: alarm. `
+        + `The signs in short-term memory are stored as a danger pattern (fear ${result.fear.toFixed(2)}).`;
+      tone = "warn";
+    } else {
+      text = `${scenario.accident}: hull −${DEMO_DAMAGE} (${result.hull} left). Without conditioned fear nothing is learnt.`;
+      tone = "warn";
+    }
+    this._hud({
+      hull: result.hull,
+      fear: this._fearHud(scenario),
+      response: result.destroyed
+        ? { text: "none: the rover is lost", tone: "bad" }
+        : { text: "gets away from the place that hurt it", tone: "warn" },
+      outcome: { text, tone },
+    });
+    this._log(text, tone);
+    return result;
+  }
+
+  /** The rover withdrew in time; the danger came and confirmed the pattern. */
+  _avoided(scenario) {
+    const text = `${scenario.accident} where the rover would have been. No damage: it withdrew in time.`;
+    this._hud({ outcome: { text, tone: "ok" }, hull: this.fear.hull });
+    this._log(text, "ok");
   }
 
   // ------------------------------------------------------------------
@@ -453,7 +497,6 @@ export class HazardDirector {
     this.token += 1;
     this.waits = [];
     this.behaviors.clear();
-    this.meteors.clear();
     this.storm.clearNow();
     this.avalanche.clear();
     this.effects.clear();
@@ -469,14 +512,14 @@ export class HazardDirector {
     }
     this.roverState = null;
     this.scenario = null;
-    this._hud({ scenario: null, phase: "idle", stimulus: null, level: null, outcome: null, outcomeText: null, latency: null, window: null });
+    this._hud({ scenario: null, outcome: null });
   }
 
-  /** Full reset including the ravine and learned reflexes. */
+  /** Full reset: the ravine, and a new rover with a whole hull and no fears. */
   resetAll() {
     this.stop();
     this.ravine.restoreNow();
-    this.reflex.reset();
+    this.fear.reset();
     this.view.resetView?.();
   }
 
@@ -497,22 +540,30 @@ export class HazardDirector {
   }
 
   play(id) {
-    if (!SCENARIOS[id]) {
+    const scenario = SCENARIOS[id];
+    if (!scenario) {
       return;
     }
     this.stop();
+    if (this.fear.hull <= 0) {
+      this.fear.reset();
+      this._log("A new rover: whole hull, empty fear memory.", "title");
+    }
     this.scenario = id;
     const token = this.token;
     this._hud({
+      source: "demo",
       scenario: id,
-      title: SCENARIOS[id].title,
-      summary: SCENARIOS[id].summary,
-      phase: "approach",
-      nextLevel: this.reflex.peek(SCENARIOS[id].hazard).label,
+      title: scenario.title,
+      summary: scenario.summary,
+      memory: { text: "nothing unusual yet", active: false },
+      fear: this._fearHud(scenario),
+      response: { text: "drives on with its task", tone: "info" },
+      hull: this.fear.hull,
+      outcome: null,
     });
-    this._log(`Scenario: ${SCENARIOS[id].title}`, "title");
+    this._log(`Demonstration: ${scenario.title}`, "title");
     const runner = {
-      meteors: () => this._meteorScenario(token),
       storm: () => this._stormScenario(token),
       ravineFall: () => this._ravineFallScenario(token),
       avalanche: () => this._avalancheScenario(token),
@@ -521,16 +572,16 @@ export class HazardDirector {
   }
 
   /** A drivable straight run of grid cells away from the ravine. */
-  _openGround(length = 7) {
+  _openCells(length = 7) {
     const row = this.ravine.active
       ? Math.max(2, Math.min(this.terrain.height - 3, this.ravine.centerRow - 9))
       : Math.floor(this.terrain.height / 2);
     const startX = Math.max(1, Math.floor(this.terrain.width / 2) - Math.floor(length / 2));
-    const points = [];
+    const cells = [];
     for (let gx = startX; gx < Math.min(this.terrain.width - 1, startX + length); gx += 1) {
-      points.push(this.ground.toWorld(gx, row));
+      cells.push([gx, row]);
     }
-    return points;
+    return cells;
   }
 
   async _ensureRavine(token) {
@@ -547,72 +598,17 @@ export class HazardDirector {
   }
 
   // ------------------------------------------------------------------
-  // Scenario: meteor shower
-  // ------------------------------------------------------------------
-  async _meteorScenario(token) {
-    const path = this._openGround(8);
-    this._spawnRover(path[0]);
-    this._drive(path, 0.55);
-    const center = path[Math.floor(path.length / 2)];
-    this.meteors.startShower(center, { radius: 9, duration: 12, rate: 2.6 });
-    this._log("Meteor shower begins; impacts scattered around the rover.");
-    await this.wait(3.6);
-    if (!this._alive(token)) return;
-    this._stop();
-    this._log("Rover stops to take a sample.");
-    await this.wait(0.6);
-    if (!this._alive(token)) return;
-
-    const flight = 1.25;
-    const evadeTime = 0.35;
-    const target = this.rover.group.position.clone();
-    this.meteorTarget = { meteor: this.meteors.launch(target, { flightTime: flight, size: 0.36, tag: "rover" }), reaction: null };
-    const reaction = this._react("meteor", flight - evadeTime, "bolide on a collision course, impact in 1.25 s", () => {
-      if (this.roverStatus === "destroyed") return;
-      const side = new THREE.Vector3(Math.cos(this.rover.group.rotation.y), 0, -Math.sin(this.rover.group.rotation.y));
-      this._dash(side, 1.9, evadeTime + 0.15);
-      this._log("Evasive dash sideways.");
-    });
-    this.meteorTarget.reaction = reaction;
-    await this.wait(flight + 3.5);
-    if (!this._alive(token)) return;
-    this._log("Shower over.");
-    this._hud({ phase: "done" });
-  }
-
-  _onMeteorImpact(meteor, point) {
-    if (meteor.tag !== "rover" || !this.rover || !this.meteorTarget) {
-      return;
-    }
-    const { reaction } = this.meteorTarget;
-    this.meteorTarget = null;
-    const distance = Math.hypot(this.rover.group.position.x - point.x, this.rover.group.position.z - point.z);
-    this._fearMark(point);
-    if (distance < 1.1) {
-      this.roverState.mode = "idle";
-      const away = new THREE.Vector3(this.rover.group.position.x - point.x, 0, this.rover.group.position.z - point.z).normalize();
-      this._throwRover(new THREE.Vector3(away.x * 1.5, 3.2, away.z * 1.5), new THREE.Vector3(randRange(-5, 5), 0, randRange(-5, 5)));
-      this.battery = 0;
-      this._telemetry({ status: "destroyed" });
-      this._setStress(100);
-      this._burn(9);
-      this._outcome(reaction, false, "Direct hit: reaction came after the bolide landed. Rover destroyed.");
-    } else {
-      this._setStress(80);
-      this._outcome(reaction, true, `Near miss at ${distance.toFixed(1)} cells. Fear imprint placed on the impact site.`);
-    }
-  }
-
-  // ------------------------------------------------------------------
   // Scenario: electrified dust storm
   // ------------------------------------------------------------------
   async _stormScenario(token) {
-    const path = this._openGround(7);
+    const scenario = SCENARIOS.storm;
+    const cells = this._openCells(7);
+    const path = cells.map(([gx, gy]) => this.ground.toWorld(gx, gy));
     this._spawnRover(path[0]);
     this._drive(path, 0.4);
     const center = path[Math.floor(path.length / 2)];
     this.storm.start(center);
-    this._log("Dust storm approaching: optical depth rising, solar charging lost.");
+    this._log("A dust storm is coming.");
     const drain = (dt) => {
       if (!this._alive(token) || !this.rover) return false;
       this.battery = Math.max(0, this.battery - dt * 1.6);
@@ -620,45 +616,55 @@ export class HazardDirector {
       return true;
     };
     this.every(drain);
-    await this.wait(3.5);
-    if (!this._alive(token)) return;
-    this.storm.startLightning(center, { radius: 10, minDistance: 3 });
-    this._setStress(30);
-    this._log("Electrostatic discharges in the storm cloud.");
-    await this.wait(5);
+    await this.wait(2.4);
     if (!this._alive(token)) return;
 
-    this._stop();
-    const window = 0.55;
-    this._corona(window + 0.2);
-    const reaction = this._react("lightning", window, "electric-field spike at the mast, strike in 0.55 s", () => {
-      if (this.roverStatus === "destroyed") return;
-      this._stop();
-      this._lowerMast();
-      this._log("Safe mode: power bus isolated, mast lowered.");
-    });
-    await this.wait(window);
-    if (!this._alive(token)) return;
-    const strikePoint = this.rover.group.position.clone().add(new THREE.Vector3(0, 0.75, 0));
-    this.storm.strike(strikePoint, { power: 1.5 });
-    this._sparks(strikePoint, 26);
-    this._fearMark(this.rover.group.position);
-    if (reaction.success) {
-      this.battery = Math.max(0, this.battery - 12);
-      this._setStress(85);
-      this._telemetry({ status: "active" });
-      this._outcome(reaction, true, "Strike on the mast with the bus isolated: electronics intact, antenna scorched.");
+    if (this._sense(scenario)) {
+      // Back the way it came, out of the storm.
+      const [gx, gy] = cells[0];
+      const exit = [1, 2, 3].map((k) => this.ground.toWorld(Math.max(0, gx - k), gy));
+      this._drive([this.rover.group.position.clone(), path[0], ...exit], 0.9);
+      await this.wait(3.2);
+      if (!this._alive(token)) return;
+      this.storm.startLightning(center, { radius: 4, minDistance: 0.5 });
+      await this.wait(2.2);
+      if (!this._alive(token)) return;
+      const strikePoint = center.clone().add(new THREE.Vector3(0, 0.1, 0));
+      this.storm.strike(strikePoint, { power: 1.4 });
+      this._sparks(strikePoint, 18);
+      this._avoided(scenario);
     } else {
-      this.battery = 0;
-      this._telemetry({ status: "destroyed" });
-      this._setStress(100);
-      this._burn(7);
-      this._outcome(reaction, false, "Strike through the live power bus: electronics burned out before the reaction.");
+      await this.wait(1.6);
+      if (!this._alive(token)) return;
+      this.storm.startLightning(center, { radius: 10, minDistance: 3 });
+      this._log("Electric discharges in the storm cloud.");
+      await this.wait(3.4);
+      if (!this._alive(token)) return;
+      this._stop();
+      this._corona(0.75);
+      await this.wait(0.55);
+      if (!this._alive(token)) return;
+      const strikePoint = this.rover.group.position.clone().add(new THREE.Vector3(0, 0.75, 0));
+      this.storm.strike(strikePoint, { power: 1.5 });
+      this._sparks(strikePoint, 26);
+      const result = this._hurt(scenario, this.rover.group.position);
+      if (result.destroyed) {
+        this.battery = 0;
+        this._telemetry({ status: "destroyed" });
+        this._burn(7);
+      } else {
+        this._lowerMast();
+        const [gx, gy] = cells[0];
+        const exit = [1, 2].map((k) => this.ground.toWorld(Math.max(0, gx - k), gy));
+        await this.wait(0.8);
+        if (!this._alive(token)) return;
+        this._drive([this.rover.group.position.clone(), path[0], ...exit], 0.7);
+      }
     }
-    await this.wait(5);
+    await this.wait(4);
     if (!this._alive(token)) return;
     this.storm.stop();
-    this._log("Storm passing.");
+    this._log("The storm passes.");
   }
 
   _corona(seconds) {
@@ -692,7 +698,7 @@ export class HazardDirector {
   }
 
   // ------------------------------------------------------------------
-  // Scenario: ravine edge collapse and fall
+  // Scenario: ravine edge collapse
   // ------------------------------------------------------------------
   async _ravineFallScenario(token) {
     try {
@@ -700,6 +706,7 @@ export class HazardDirector {
     } catch {
       return;
     }
+    const scenario = SCENARIOS.ravineFall;
     const start = Math.max(1, Math.floor(this.terrain.width * 0.3));
     const side = 1;
     const cells = [];
@@ -712,50 +719,64 @@ export class HazardDirector {
     this._drive(path, 0.7);
     this._log("Driving along the rim of the gorge.");
     const collapseIndex = 4;
-    await this.until(() => !this._alive(token) || (this.roverState?.distance ?? 0) >= this.roverState.lengths[collapseIndex] - 0.05);
+    const signIndex = 2;
+    await this.until(() => !this._alive(token) || (this.roverState?.distance ?? 0) >= this.roverState.lengths[signIndex]);
     if (!this._alive(token)) return;
-    this._stop();
+    // First cracks along the rim ahead.
+    const [sgx, sgy] = cells[collapseIndex];
+    this.effects.dust(this.ground.toWorld(sgx, sgy), { count: 3, spread: 0.6, size: 0.4, life: 1.6, opacity: 0.35 });
+    this.view.shake?.(0.03);
+    const recognised = this._sense(scenario);
 
     const [cgx, cgy] = cells[collapseIndex];
     const [ngx, ngy] = cells[collapseIndex + 1];
-    this.every(this.ravine.collapseCell(cgx, cgy, 0.9));
-    this.wait(0.15).then(() => this._alive(token) && this.every(this.ravine.collapseCell(ngx, ngy, 0.9)));
     const edge = this.ground.toWorld(cgx, cgy);
     const floor = this.ravine.floorPoint(cgx);
-    for (let index = 0; index < 8; index += 1) {
-      this.avalanche.drop(edge.clone().add(new THREE.Vector3(randRange(-0.4, 0.4), 0.05, randRange(-0.4, 0.4))), floor, { delay: randRange(0, 0.6), radius: randRange(0.08, 0.18) });
-    }
-    this.effects.dust(edge, { count: 8, spread: 1.0, size: 0.9, life: 2.4 });
-    this.view.shake?.(0.12);
+    const collapse = () => {
+      this.every(this.ravine.collapseCell(cgx, cgy, 0.9));
+      this.wait(0.15).then(() => this._alive(token) && this.every(this.ravine.collapseCell(ngx, ngy, 0.9)));
+      for (let index = 0; index < 8; index += 1) {
+        this.avalanche.drop(edge.clone().add(new THREE.Vector3(randRange(-0.4, 0.4), 0.05, randRange(-0.4, 0.4))), floor, { delay: randRange(0, 0.6), radius: randRange(0.08, 0.18) });
+      }
+      this.effects.dust(edge, { count: 8, spread: 1.0, size: 0.9, life: 2.4 });
+      this.view.shake?.(0.12);
+    };
 
-    const window = 0.45;
-    const backTo = path[collapseIndex - 1];
-    const reaction = this._react("edge", window, "loss of wheel support on the rim, 0.45 s to tipping point", () => {
-      if (this.roverState.mode !== "idle") return;
-      const back = backTo.clone().sub(this.rover.group.position);
-      this._dash(back, back.length(), 0.45);
-      this._log("Reflex reverse to the last firm cell.");
-    });
-    await this.wait(window);
-    if (!this._alive(token)) return;
-    if (reaction.success) {
-      this._fearMark(edge);
-      this._setStress(75);
-      this._outcome(reaction, true, "Back on firm ground before the edge failed. Fear imprint on the collapsed rim.");
+    if (recognised) {
+      // One cell away from the rim, and on along it there.
+      const away = cells.slice(signIndex).map(([gx, gy]) => this.ground.toWorld(gx, gy + side));
+      this._drive([this.rover.group.position.clone(), ...away], 0.6);
+      await this.wait(1.6);
+      if (!this._alive(token)) return;
+      collapse();
+      await this.wait(1.0);
+      if (!this._alive(token)) return;
+      this._avoided(scenario);
       return;
     }
-    // Fall into the gorge.
+
+    await this.until(() => !this._alive(token) || (this.roverState?.distance ?? 0) >= this.roverState.lengths[collapseIndex] - 0.05);
+    if (!this._alive(token)) return;
+    this._stop();
+    collapse();
+    await this.wait(0.45);
+    if (!this._alive(token)) return;
+    const result = this._hurt(scenario, edge);
+    if (!result.destroyed) {
+      // The rear wheels are still on firm ground: it pulls itself back.
+      this._sparks(this.rover.group.position.clone().add(new THREE.Vector3(0, 0.2, 0)), 10);
+      const back = path[collapseIndex - 1].clone().sub(this.rover.group.position);
+      this._dash(back, back.length(), 0.9);
+      return;
+    }
+    // Lost: the rover slides off the edge into the gorge.
     this.roverState.mode = "idle";
     const into = floor.clone().sub(this.rover.group.position).setY(0).normalize();
     this._throwRover(new THREE.Vector3(into.x * 1.4, 0.6, into.z * 1.4), new THREE.Vector3(into.z * 6, randRange(-1, 1), -into.x * 6));
-    this._setStress(100);
-    this._log("Rover slides off the collapsing edge.", "bad");
+    this._log("The rover slides off the collapsing edge.", "bad");
     await this.until(() => !this._alive(token) || this.roverState?.mode === "wreck");
     if (!this._alive(token)) return;
-    this._fearMark(edge);
-    const drop = (this.ravine.rimHeight - this.ravine.floorHeight).toFixed(1);
-    this._telemetry({ status: "overturned" });
-    this._outcome(reaction, false, `Fell ${drop} units into the gorge and overturned. Fear imprint on the rim.`);
+    this._telemetry({ status: "destroyed" });
   }
 
   // ------------------------------------------------------------------
@@ -767,6 +788,7 @@ export class HazardDirector {
     } catch {
       return;
     }
+    const scenario = SCENARIOS.avalanche;
     const start = Math.max(1, Math.floor(this.terrain.width * 0.22));
     const path = [];
     for (let gx = start; gx < Math.min(this.terrain.width - 1, start + 16); gx += 1) {
@@ -776,10 +798,22 @@ export class HazardDirector {
     this.view.followSceneObject(this.rover.group, new THREE.Vector3(-3.0, 9.0, 4.5));
     this._drive(path, 0.85);
     this._log("Driving along the gorge floor.");
+    const signIndex = 3;
     const triggerIndex = 5;
-    await this.until(() => !this._alive(token) || (this.roverState?.distance ?? 0) >= this.roverState.lengths[triggerIndex]);
+    await this.until(() => !this._alive(token) || (this.roverState?.distance ?? 0) >= this.roverState.lengths[signIndex]);
     if (!this._alive(token)) return;
 
+    // The walls start to tremble.
+    let rumble = 0;
+    this.every((dt) => {
+      rumble += dt;
+      this.view.shake?.(0.035);
+      return this._alive(token) && rumble < 2.2;
+    });
+    for (const side of [-1, 1]) {
+      this.effects.dust(this.ravine.rimPoint(start + triggerIndex, side), { count: 3, spread: 0.5, size: 0.4, life: 1.8, opacity: 0.35, rise: -0.2 });
+    }
+    const recognised = this._sense(scenario);
     const roverGx = start + triggerIndex;
     const sources = [];
     for (let gx = roverGx; gx <= Math.min(this.terrain.width - 2, roverGx + 4); gx += 1) {
@@ -787,52 +821,45 @@ export class HazardDirector {
         sources.push({ rim: this.ravine.rimPoint(gx, side), floor: this.ravine.floorPoint(gx) });
       }
     }
-    this.view.shake?.(0.08);
-    let rumble = 0;
-    this.every((dt) => {
-      rumble += dt;
-      this.view.shake?.(0.05);
-      return this._alive(token) && rumble < 2.5;
-    });
-    const window = 1.0;
-    const roverAtTrigger = this.rover.group.position.clone();
-    this.avalanche.release(sources, { count: 46, duration: 2.0 });
-    const reaction = this._react("rockfall", window, "seismic rumble and rim fracture, first rocks land in 1.0 s", () => {
-      if (this.roverStatus === "destroyed") return;
-      const back = path[Math.max(0, triggerIndex - 4)].clone().sub(this.rover.group.position);
-      this._dash(back, back.length(), 1.1);
-      this._log("Retreat at full reverse.");
-    });
-    this._stop();
-    if (!reaction.success) {
-      // Rocks that reach the rover's position before it reacts.
-      for (const side of [-1, 1]) {
-        const rim = this.ravine.rimPoint(roverGx, side);
-        this.avalanche.drop(rim, roverAtTrigger, { delay: 0.05, radius: 0.34 });
-      }
-      for (let index = 0; index < 3; index += 1) {
-        const above = roverAtTrigger.clone().add(new THREE.Vector3(randRange(-0.25, 0.25), 2.6 + index * 0.4, randRange(-0.25, 0.25)));
-        this.avalanche.drop(above, roverAtTrigger, { delay: 0.25 + index * 0.12, radius: randRange(0.22, 0.3) });
-      }
-    }
-    await this.wait(window);
-    if (!this._alive(token)) return;
-    if (!reaction.success) {
-      this.roverState.mode = "idle";
-      this.battery = 0;
-      this._telemetry({ status: "destroyed" });
-      this._setStress(100);
-      this._fearMark(roverAtTrigger);
-      this.effects.dust(roverAtTrigger, { count: 12, spread: 1.2, size: 1.0, life: 3 });
-      this.view.shake?.(0.25);
-      this._outcome(reaction, false, "Boulders landed on the rover before the retreat began. Rover crushed.");
+
+    if (recognised) {
+      this._stop();
+      const back = path[0].clone().sub(this.rover.group.position);
+      this._dash(back, back.length(), 1.6);
+      await this.wait(1.2);
+      if (!this._alive(token)) return;
+      this.avalanche.release(sources, { count: 46, duration: 2.0 });
+      await this.wait(2.4);
+      if (!this._alive(token)) return;
+      this._avoided(scenario);
       return;
     }
-    await this.wait(1.4);
+
+    await this.until(() => !this._alive(token) || (this.roverState?.distance ?? 0) >= this.roverState.lengths[triggerIndex]);
     if (!this._alive(token)) return;
-    this._fearMark(roverAtTrigger);
-    this._setStress(70);
-    this._outcome(reaction, true, "Retreated before the slide; rubble now blocks the gorge. Fear imprint on the slide zone.");
+    this._stop();
+    const at = this.rover.group.position.clone();
+    this.avalanche.release(sources, { count: 46, duration: 2.0 });
+    // Rocks that come down on the rover itself.
+    for (const side of [-1, 1]) {
+      this.avalanche.drop(this.ravine.rimPoint(roverGx, side), at, { delay: 0.05, radius: 0.3 });
+    }
+    await this.wait(0.8);
+    if (!this._alive(token)) return;
+    const result = this._hurt(scenario, at);
+    if (result.destroyed) {
+      for (let index = 0; index < 3; index += 1) {
+        const above = at.clone().add(new THREE.Vector3(randRange(-0.25, 0.25), 2.6 + index * 0.4, randRange(-0.25, 0.25)));
+        this.avalanche.drop(above, at, { delay: 0.1 + index * 0.12, radius: randRange(0.22, 0.3) });
+      }
+      this.battery = 0;
+      this._telemetry({ status: "destroyed" });
+      this.effects.dust(at, { count: 12, spread: 1.2, size: 1.0, life: 3 });
+      this.view.shake?.(0.25);
+      return;
+    }
+    const back = path[Math.max(0, triggerIndex - 4)].clone().sub(this.rover.group.position);
+    this._dash(back, back.length(), 1.1);
   }
 
   _onRockImpact(position, radius) {

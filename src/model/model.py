@@ -16,6 +16,7 @@ from config.config import DEFAULT_CONFIG, SimulationConfig
 from src.agents.rover import Pioneer3DXAgent
 from src.communication.swarm import SwarmBroadcaster
 from src.environment.events import EnvironmentEvents
+from src.environment.generator import MarsMapGenerator
 from src.environment.real_maps import RealMapGenerator
 from src.environment.terrain import (
     SafeRegolith,
@@ -126,6 +127,54 @@ class MarsSimulation(mesa.Model):
         self, terrain_layout: Mapping[Position, Any] | None
     ) -> None:
         if terrain_layout is None:
+            if self.config.map_source == "procedural":
+                procedural = MarsMapGenerator(
+                    self.config.width,
+                    self.config.height,
+                    seed=self.seed,
+                    safe_coverage=self.config.procedural_safe_coverage,
+                    hazard_density=self.config.procedural_hazard_density,
+                    dune_density=self.config.procedural_dune_density,
+                    boulder_density=self.config.procedural_boulder_density,
+                    sharp_rock_density=self.config.procedural_sharp_rock_density,
+                    topographic_variation=self.config.procedural_topographic_variation,
+                    slope_intensity=self.config.procedural_slope_intensity,
+                    cell_m=self.cell_m,
+                    gorges_enabled=self.config.procedural_gorges_enabled,
+                    gorge_extent=self.config.procedural_gorge_extent,
+                    gorge_length_fraction=self.config.procedural_gorge_length_fraction,
+                    gorge_trunk_count=self.config.procedural_gorge_trunk_count,
+                    gorge_meander=self.config.procedural_gorge_meander,
+                    gorge_branch_probability=self.config.procedural_gorge_branch_probability,
+                    gorge_max_branch_depth=self.config.procedural_gorge_max_branch_depth,
+                    gorge_trunk_width=self.config.procedural_gorge_trunk_width,
+                    gorge_branch_width=self.config.procedural_gorge_branch_width,
+                    gorge_wall_thickness=self.config.procedural_gorge_wall_thickness,
+                    gorge_wall_slope_deg=self.config.procedural_gorge_wall_slope_deg,
+                    gorge_depth_m=self.config.procedural_gorge_depth_m,
+                    gorge_depth_variation=self.config.procedural_gorge_depth_variation,
+                    gorge_ramp_spacing=self.config.procedural_gorge_ramp_spacing,
+                    gorge_ramp_width=self.config.procedural_gorge_ramp_width,
+                    gorge_ramp_max_slope_deg=self.config.procedural_gorge_ramp_max_slope_deg,
+                    gorge_ramp_geometry=self.config.procedural_gorge_ramp_geometry,
+                    gorge_min_separation=self.config.procedural_gorge_min_separation,
+                    gorge_max_area_fraction=self.config.procedural_gorge_max_area_fraction,
+                    gorge_floor_sand_bias=self.config.procedural_gorge_floor_sand_bias,
+                    gorge_floor_boulder_bias=self.config.procedural_gorge_floor_boulder_bias,
+                )
+                self._procedural_generator = procedural
+                elevation, slope = procedural.generate_topography()
+                layout = procedural.assign_terrain_classes(self, elevation, slope)
+                self.map_info = {
+                    "map": "procedural",
+                    "cell_m": self.cell_m,
+                    "seed": self.seed,
+                }
+                for position, patch in layout:
+                    self.grid.place_agent(patch, position)
+                    self._terrain_by_pos[position] = patch
+                return
+
             real = RealMapGenerator(
                 self.config.map_source,
                 self.config.width,

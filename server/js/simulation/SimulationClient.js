@@ -1,6 +1,6 @@
 /**
  * Drives the simulation by requesting steps and feeding snapshots to the
- * rover layer and telemetry panel.
+ * rover layer, the telemetry panel and other listeners (the hazard panel).
  */
 import { SimulationPanel } from "./SimulationPanel.js";
 
@@ -18,6 +18,7 @@ export class SimulationClient {
     this.timer = null;
     this.busy = false;
     this._wasPlayingBeforeHidden = false;
+    this.listeners = new Set();
 
     this.panel = new SimulationPanel({
       onToggle: () => this.toggle(),
@@ -26,8 +27,6 @@ export class SimulationClient {
       onSpeed: (speed) => this.setSpeed(speed),
       onSelect: (id) => this.focus(id),
       onView: () => this.scene.resetView?.(),
-      onMeteor: () => this.triggerMeteor("/api/simulation/meteor"),
-      onFalseAlarm: () => this.triggerMeteor("/api/simulation/false-alarm"),
       onShelters: (visible) => this.layer?.shelters?.setVisible(visible),
     });
 
@@ -39,6 +38,19 @@ export class SimulationClient {
         this.play();
       }
     });
+  }
+
+  /** Calls `listener(snapshot)` for every snapshot applied. */
+  onSnapshot(listener) {
+    this.listeners.add(listener);
+    if (this.snapshot) {
+      listener(this.snapshot);
+    }
+  }
+
+  /** Rover selected in the telemetry panel (null before the first snapshot). */
+  get selectedId() {
+    return this.panel.selectedId;
   }
 
   async start() {
@@ -99,18 +111,24 @@ export class SimulationClient {
     }
   }
 
-  /** Starts a sky warning in the simulation (with or without a shower). */
-  async triggerMeteor(url) {
+  /**
+   * Starts a sky warning in the simulation (with or without a shower) around
+   * the rover `roverId`. Returns null, or the reason the server refused.
+   */
+  async triggerMeteor(url, roverId = null) {
     // Never in parallel with a playback step: wait for the step in flight.
     while (this.busy) {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
     this.busy = true;
     try {
-      const snapshot = await this._request(url, { method: "POST", body: "{}" });
+      const body = JSON.stringify(roverId == null ? {} : { rover_id: roverId });
+      const snapshot = await this._request(url, { method: "POST", body });
       this._apply(snapshot);
+      return null;
     } catch (error) {
       this.panel.setError(`Meteor trigger failed: ${error.message}`);
+      return error.message;
     } finally {
       this.busy = false;
       // A playback tick that fired while this request was in flight returned
@@ -207,6 +225,9 @@ export class SimulationClient {
     this.panel.update(snapshot, { playing: this.playing });
     if (!snapshot.running) {
       this.pause();
+    }
+    for (const listener of this.listeners) {
+      listener(snapshot);
     }
   }
 

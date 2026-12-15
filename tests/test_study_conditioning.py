@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import math
+from itertools import pairwise
+
 import pandas as pd
 
 import tests.conftest  # noqa: F401  (import order of the package)
@@ -60,6 +63,48 @@ def test_tables_are_per_rover_and_the_curve_follows_the_protocol():
     learner = curve[curve["condition"] == study.CONDITIONED].sort_values("step")
     assert list(learner["step"]) == [10, 20, 30, 40]
     assert list(learner["mean"]) == [0.0, 0.35, 0.58, 0.46]
+
+
+def test_the_curve_follows_only_the_rovers_still_operational():
+    nan = float("nan")
+    frame = pd.DataFrame([
+        _episode(study.CONDITIONED, 1, 1, 6.0, 2, [0.0, 0.5, 0.4, 0.32]),
+        # Destroyed with V = 1 after the second checkpoint: not a rover that
+        # failed to unlearn the sign.
+        _episode(study.CONDITIONED, 2, 1, 6.0, 0, [0.0, 1.0, nan, nan]),
+    ])
+    learner = study.conditioning_curve(frame).sort_values("step")
+    assert list(learner["mean"]) == [0.0, 0.75, 0.4, 0.32]
+    assert list(learner["n"]) == [2, 2, 1, 1]
+
+
+def test_a_destroyed_rover_leaves_the_association_curve(monkeypatch):
+    from root import analyze
+
+    config = study._apply(
+        SimulationConfig(width=30, height=30, max_steps=60, exploration_budget=60),
+        {"meteor": study.CONDITIONING_METEOR,
+         "conditioned_fear": study.ConditionedFearConfig(enabled=True)},
+    )
+    build = analyze.MarsSimulation
+
+    def destroyed_at_step_20(config):
+        model = build(config=config)
+        step = model.step
+
+        def step_and_destroy():
+            step()
+            if model.step_count == 20:
+                for rover in model.rovers():
+                    rover.is_destroyed = True
+
+        model.step = step_and_destroy
+        return model
+
+    monkeypatch.setattr(analyze, "MarsSimulation", destroyed_at_step_20)
+    curve = analyze._run_one((config, "emotional", "emotional", 1, "exploration", 3))["cue_curve"]
+    assert len(curve) >= 20
+    assert not math.isnan(curve[18]) and math.isnan(curve[19])
 
 
 def test_episode_columns_of_a_conditioning_run():
@@ -132,3 +177,125 @@ def test_paired_tests_skip_seeds_without_a_value():
     )
     row = study.paired_test(frame, "A", "B", "exploration", "m")
     assert row["pairs"] == 2 and row["mean_a"] == 2.5 and row["mean_b"] == 1.25
+
+
+def test_meteors_is_a_study_part_on_request_only():
+    assert "meteors" not in study.build_parser().parse_args([]).parts
+    tasks = study.build_tasks(_args("meteors"), SimulationConfig(max_steps=500))
+    assert len(tasks) == (len(study.METEOR_PROTOCOLS) * len(study.METEOR_INTENSITIES)
+                          * len(study.METEOR_CONDITIONS) * 2)
+    for part, condition, value, config, _, mode, rovers, test, _ in tasks:
+        assert (part, rovers, test) == ("meteors", 1, "exploration")
+        assert config.meteor.enabled and config.meteor.intensity == value
+    protocols = {study.meteor_protocol(task[3].meteor) for task in tasks}
+    assert protocols == {name for name, _, _ in study.METEOR_PROTOCOLS}
+    first = study.METEOR_PROTOCOLS[0]
+    assert (first[1], first[2]) == (study.CONDITIONING_SHOWERS, study.CONDITIONING_FALSE_ALARMS)
+    # Events must not overlap: each fits in the gap to the next one.
+    meteor = study.CONDITIONING_METEOR
+    for _, showers, alarms in study.METEOR_PROTOCOLS:
+        starts = sorted(showers + alarms)
+        gap = meteor.warning_steps + meteor.duration_steps + meteor.cooldown_steps
+        assert all(b - a >= gap for a, b in pairwise(starts))
+    by_condition = {task[1]: task for task in tasks}
+    fear = {name: task[3].conditioned_fear for name, task in by_condition.items()}
+    modes = {name: task[5] for name, task in by_condition.items()}
+    # The same fuzzy terrain rules everywhere: the hybrid rover is the fuzzy
+    # one with a learnt sky response.
+    assert modes == {study.NO_SKY_RESPONSE: "hybrid", study.INNATE_RESPONSE: "hybrid",
+                     study.CONDITIONED_FEAR: "hybrid"}
+    assert not fear[study.NO_SKY_RESPONSE].innate_response
+    assert fear[study.INNATE_RESPONSE].innate_response and not fear[study.INNATE_RESPONSE].enabled
+    assert fear[study.CONDITIONED_FEAR].enabled
+
+
+def _meteor_episode(condition, value, seed, survived, lost_to_meteors, exposed, protocol="10 showers"):
+    return {
+        "part": "meteors", "protocol": protocol, "condition": condition, "value": value, "test": "exploration",
+        "seed": seed,
+        "rovers": 1, "rovers_survived": survived, "rovers_at_goal": 0, "terrain_discovered_pct": 10.0,
+        "fear_imprints": 0, "fears_per_rover": 0.0, "rovers_fearing_safe_ground": 0,
+        "lost_to_meteors": lost_to_meteors, "central_meteor_hits": lost_to_meteors,
+        "exposed_per_shower": exposed, "damage_per_shower": 10.0 * exposed,
+        "shelter_per_false_alarm": float("nan") if protocol == "10 showers" else exposed,
+    }
+
+
+def test_meteor_tables_tests_report_and_figure(tmp_path):
+    rows = []
+    for value in (1.0, 4.0):
+        for seed in range(6):
+            # Without a reaction the rover dies to meteorites on every second
+            # map at 1 meteorite per step and on every map at 4; the others
+            # survive.
+            dies = seed % 2 == 0 or value == 4.0
+            rows.append(_meteor_episode(study.NO_SKY_RESPONSE, value, seed, int(not dies), int(dies), 6.0))
+            rows.append(_meteor_episode(study.INNATE_RESPONSE, value, seed, 1, 0, 2.5))
+            rows.append(_meteor_episode(study.CONDITIONED_FEAR, value, seed, 1, 0, 2.0))
+    # The other protocol: everybody survives.
+    rows += [_meteor_episode(c, 1.0, s, 1, 0, 1.0, protocol="5 showers + 5 false alarms")
+             for c, _, _ in study.METEOR_CONDITIONS for s in range(6)]
+    frame = pd.DataFrame(rows)
+    rates = study.meteor_rows(frame).set_index(["protocol", "value", "condition"])
+    ten = "10 showers"
+    assert rates.loc[(ten, 1.0, study.NO_SKY_RESPONSE), "survival_rate"] == 0.5
+    assert rates.loc[(ten, 4.0, study.NO_SKY_RESPONSE), "lost_to_meteors_rate"] == 1.0
+    assert rates.loc[(ten, 1.0, study.CONDITIONED_FEAR), "exposed_per_shower_mean"] == 2.0
+    assert rates.loc[("5 showers + 5 false alarms", 1.0, study.NO_SKY_RESPONSE), "survival_rate"] == 1.0
+    tests = study.meteor_tests(frame)
+    # Per protocol: every number of meteorites plus the mean over all of them.
+    assert len(tests) == (2 + 1) * len(study.METEOR_COMPARISONS) + (1 + 1) * len(study.METEOR_COMPARISONS)
+    innate = f"{study.INNATE_RESPONSE} vs {study.NO_SKY_RESPONSE}"
+    first = tests[(tests.protocol == ten) & (tests.meteorites_per_step == "4") & (tests.comparison == innate)]
+    assert first["difference"].iloc[0] == 1.0 and first["pairs"].iloc[0] == 6
+    assert first["method"].iloc[0] == "McNemar (exact)"
+    pooled = tests[(tests.protocol == ten) & (tests.meteorites_per_step == "mean of all") & (tests.comparison == innate)]
+    assert pooled["method"].iloc[0] == "Wilcoxon" and pooled["difference"].iloc[0] == 0.75
+    assert "p_holm" in tests
+
+    from src.analytics import study_plots
+
+    rates = study.meteor_rows(frame)
+    figure = study_plots.plot_meteors(rates, study.CONDITIONING_METEOR, tmp_path / "plots" / "meteors.png")
+    assert figure.exists()
+    args = study.build_parser().parse_args(["--parts", "meteors", "-n", "6"])
+    report = study.write_report(tmp_path, args, {"simulations": len(frame), "meteors": (rates, tests)}, None)
+    text = report.read_text(encoding="utf-8")
+    assert "## 6. Survival against the number of meteorites" in text
+    assert "| 10 showers " in text and "| 4 (32) " in text and study.CONDITIONED_FEAR in text
+    assert "Paired tests of survival, 5 showers + 5 false alarms" in text
+    alarms = text.split("Steps in shelter per false alarm faced")[1].split("\n\n")[1]
+    assert "5 showers + 5 false alarms" in alarms and "10 showers" not in alarms
+
+
+def test_report_only_names_the_saved_runs(tmp_path):
+    rows = [_meteor_episode(c, v, s, 1, 0, 1.0, protocol="5 showers + 5 false alarms")
+            for c, _, _ in study.METEOR_CONDITIONS for v in (1.0, 8.0) for s in range(1000, 1006)]
+    # No rover without a sky response is left when the signs come alone.
+    for row in rows:
+        if row["condition"] == study.NO_SKY_RESPONSE and row["value"] == 8.0:
+            row["shelter_per_false_alarm"] = float("nan")
+    pd.DataFrame(rows).to_csv(tmp_path / "episodes.csv", index=False)
+    (tmp_path / "run.json").write_text('{"simulations": 48, "seconds": 948.0}', encoding="utf-8")
+    assert study.main(["--parts", "meteors", "--report-only", "--output", str(tmp_path)]) == 0
+    text = (tmp_path / "report.md").read_text(encoding="utf-8")
+    assert "seeds 1000–1005" in text and "6 simulations per condition" in text
+    assert "run time 15.8 min" in text
+    alarms = text.split("Steps in shelter per false alarm faced")[1].split("\n\n")[1]
+    eight = next(line for line in alarms.splitlines() if "| 8 (64) " in line)
+    assert eight.split("|")[3].strip() == "–" and "nan" not in alarms
+
+
+def test_episode_columns_of_a_meteor_run():
+    config = study._apply(
+        SimulationConfig(width=30, height=30, max_steps=60, exploration_budget=60),
+        {"meteor": study.replace(study.CONDITIONING_METEOR, intensity=4.0),
+         "conditioned_fear": study.ConditionedFearConfig(enabled=True)},
+    )
+    episode = study._task(("meteors", study.CONDITIONED_FEAR, 4.0, config, study.CONDITIONED_FEAR,
+                           "hybrid", 1, "exploration", 3))
+    assert episode["value"] == 4.0 and episode["meteor_showers"] >= 1
+    assert episode["protocol"] == "5 showers + 5 false alarms"
+    for column in ("lost_to_meteors", "central_meteor_hits", "exposed_per_shower", "damage_per_shower"):
+        assert column in episode
+    assert not [k for k in episode if k.startswith("cue_v_")]

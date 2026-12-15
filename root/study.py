@@ -15,15 +15,20 @@ Parts:
   conditioning - meteor showers preceded by a sky sign: acquisition,
                  response and extinction of the conditioned fear (an
                  extension, not in the papers; only on request)
+  meteors      - survival against the number of meteorites: no reaction to
+                 the sky, the innate response and conditioned fear, all
+                 with the same fuzzy terrain rules (only on request)
 
 Example:
     uv run study --runs 100 --sens-runs 50 --workers 6
     uv run study --parts conditioning -n 10 --workers 2
+    uv run study --parts meteors -n 200 --workers 12
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import sys
 import time
@@ -124,6 +129,36 @@ CONDITIONING_COMPARISONS = [
 ]
 CUE_CHECKPOINT = 10  # steps between saved points of the association curve
 
+# Survival against the number of meteorites: 1-8 meteorites per shower step
+# (``MeteorConfig.intensity``, 8-64 per shower) in two protocols, the one of
+# the conditioning part (five showers, five signs alone that extinguish the
+# fear, a last shower) and ten showers without a false alarm. All three
+# conditions drive by the same fuzzy terrain rules (the hybrid rover is the
+# fuzzy rover with a learnt sky response), so they differ only in the
+# reaction to the sky: none at all, the innate response (shelter while
+# meteors fall within reach; the fuzzy rover reacts so, as its rules know
+# nothing of the sign) and conditioned fear (also on the learnt sign).
+METEOR_INTENSITIES = (1.0, 2.0, 3.0, 4.0, 6.0, 8.0)
+METEOR_PROTOCOLS: list[tuple[str, tuple[int, ...], tuple[int, ...]]] = [
+    # (protocol, showers, signs without a shower)
+    ("5 showers + 5 false alarms", CONDITIONING_SHOWERS, CONDITIONING_FALSE_ALARMS),
+    ("10 showers", tuple(range(30, 500, 50)), ()),
+]
+NO_SKY_RESPONSE = "No sky response"
+INNATE_RESPONSE = "Innate response only"
+CONDITIONED_FEAR = "Conditioned fear"
+METEOR_CONDITIONS: list[tuple[str, str, ConditionedFearConfig]] = [
+    # (condition, navigation mode, sky response)
+    (NO_SKY_RESPONSE, "hybrid", ConditionedFearConfig(enabled=False, innate_response=False)),
+    (INNATE_RESPONSE, "hybrid", ConditionedFearConfig(enabled=False)),
+    (CONDITIONED_FEAR, "hybrid", ConditionedFearConfig(enabled=True)),
+]
+# (A, B): what B adds to A, tested at every number of meteorites.
+METEOR_COMPARISONS = [
+    (NO_SKY_RESPONSE, INNATE_RESPONSE),
+    (INNATE_RESPONSE, CONDITIONED_FEAR),
+]
+
 
 def _apply(config: SimulationConfig, overrides: dict[str, Any]) -> SimulationConfig:
     homeostat = overrides.get("homeostat")
@@ -144,12 +179,23 @@ def _task(task: tuple[str, str, float | None, SimulationConfig, str, str, int, s
     episode = result["episode"]
     episode.update(part=part, condition=condition, value=value)
     if part == "conditioning":
-        # Association curve at fixed steps (last value carried to the end).
+        # Association curve at fixed steps; the last value is carried to the
+        # end (NaN when the run ended because no rover was operational).
         curve = result["cue_curve"] or [0.0]
         for step in range(CUE_CHECKPOINT, config.max_steps + 1, CUE_CHECKPOINT):
             episode[f"cue_v_{step:04d}"] = curve[min(step, len(curve)) - 1]
+    if part in ("conditioning", "meteors"):
         episode.update(sky_event_measures(result, len(config.meteor.schedule)))
+    if part == "meteors":
+        episode["protocol"] = meteor_protocol(config.meteor)
     return episode
+
+
+def meteor_protocol(meteor: MeteorConfig) -> str:
+    for name, showers, alarms in METEOR_PROTOCOLS:
+        if (tuple(meteor.schedule), tuple(meteor.false_alarm_schedule)) == (showers, alarms):
+            return name
+    return f"{len(meteor.schedule)} showers + {len(meteor.false_alarm_schedule)} false alarms"
 
 
 def sky_event_measures(result: dict[str, Any], showers: int) -> dict[str, float]:
@@ -206,6 +252,7 @@ def sky_event_measures(result: dict[str, Any], showers: int) -> dict[str, float]
 
     out["exposed_learnt"] = mean([exposure[i - 1] for i in LEARNT_SHOWERS if i <= showers])
     out["exposed_after_extinction"] = exposure[showers - 1] if showers else nan
+    out["exposed_per_shower"] = mean(exposure)
     out["damage_per_shower"] = mean(damage)
     alarms = [per_event(result["false_alarm_shelter_curve"], w) for w in alarm_windows]
     out["shelter_per_false_alarm"] = mean(alarms)
@@ -249,6 +296,15 @@ def build_tasks(args: argparse.Namespace, base: SimulationConfig) -> list[tuple]
             })
             tasks += [("conditioning", condition, None, config, condition, mode, rovers, "exploration", s)
                       for s in seeds]
+    if "meteors" in args.parts:
+        for _, showers, alarms in METEOR_PROTOCOLS:
+            for intensity in METEOR_INTENSITIES:
+                meteor = replace(CONDITIONING_METEOR, schedule=showers, false_alarm_schedule=alarms,
+                                 intensity=intensity)
+                for condition, mode, fear in METEOR_CONDITIONS:
+                    config = _apply(base, {"meteor": meteor, "conditioned_fear": fear})
+                    tasks += [("meteors", condition, intensity, config, condition, mode, 1, "exploration", s)
+                              for s in seeds]
     return tasks
 
 
@@ -406,18 +462,20 @@ def conditioning_rows(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 def conditioning_curve(frame: pd.DataFrame) -> pd.DataFrame:
-    """Mean association with the sky sign per condition and step."""
+    """Mean association with the sky sign per condition and step, over the
+    simulations with a rover still operational at that step (``n``)."""
 
     columns = sorted(c for c in frame.columns if c.startswith("cue_v_"))
     rows = []
     for condition, group in frame.groupby("condition", sort=False):
         for column in columns:
-            values = group[column].astype(float)
+            values = group[column].astype(float).dropna()
             rows.append({
                 "condition": condition,
                 "step": int(column.removeprefix("cue_v_")),
-                "mean": float(values.mean()),
+                "mean": float(values.mean()) if len(values) else float("nan"),
                 "sem": float(values.sem()) if len(values) > 1 else 0.0,
+                "n": len(values),
             })
     return pd.DataFrame(rows)
 
@@ -428,9 +486,80 @@ def conditioning_tests(frame: pd.DataFrame) -> pd.DataFrame:
     ))
 
 
+def meteor_rows(frame: pd.DataFrame) -> pd.DataFrame:
+    """Per protocol, number of meteorites and condition: survival, rovers
+    lost to meteorites (both per rover, 95% interval) and the exposure and
+    damage per shower faced."""
+
+    keys = ["protocol", "value", "condition"]
+    rates = rate_rows(frame, keys)
+    rows = []
+    for key, group in frame.groupby(keys, sort=False):
+        low, high = rate_interval(group["lost_to_meteors"], group["rovers"])
+        rows.append({
+            **dict(zip(keys, key)),
+            "lost_to_meteors_rate": float(group["lost_to_meteors"].sum() / group["rovers"].sum()),
+            "lost_to_meteors_ci_low": low,
+            "lost_to_meteors_ci_high": high,
+            "central_hits_per_rover": float(group["central_meteor_hits"].sum() / group["rovers"].sum()),
+            "exposed_per_shower_mean": float(group["exposed_per_shower"].mean()),
+            "exposed_per_shower_sem": float(group["exposed_per_shower"].sem()),
+            "damage_per_shower_mean": float(group["damage_per_shower"].mean()),
+            "shelter_per_false_alarm_mean": float(group["shelter_per_false_alarm"].mean()),
+        })
+    return rates.merge(pd.DataFrame(rows), on=keys)
+
+
+def _mean_survival_test(frame: pd.DataFrame, a: str, b: str) -> dict[str, Any]:
+    """Wilcoxon over the seeds of the survival averaged over all numbers of
+    meteorites (one value per map, so the pairs stay independent)."""
+
+    from scipy.stats import wilcoxon
+
+    means = frame.groupby(["condition", "seed"])["rovers_survived"].mean()
+    x, y = means.loc[a], means.loc[b]
+    common = x.index.intersection(y.index)
+    x, y = x.loc[common], y.loc[common]
+    return {
+        "test": TESTS["exploration"],
+        "comparison": f"{b} vs {a}",
+        "measure": "rovers_survived",
+        "mean_a": float(x.mean()),
+        "mean_b": float(y.mean()),
+        "difference": float(y.mean() - x.mean()),
+        "pairs": len(common),
+        "method": "Wilcoxon",
+        "p_value": float(wilcoxon(x, y).pvalue) if (y - x).abs().sum() > 0 else 1.0,
+    }
+
+
+def meteor_tests(frame: pd.DataFrame) -> pd.DataFrame:
+    """Paired survival tests per protocol: McNemar at every number of
+    meteorites and Wilcoxon for the mean over all of them; Holm within each
+    protocol."""
+
+    tables = []
+    for protocol in dict.fromkeys(frame["protocol"]):
+        sub, rows = frame[frame["protocol"] == protocol], []
+        for value in sorted(sub["value"].unique()):
+            for a, b in METEOR_COMPARISONS:
+                row = paired_test(sub[sub["value"] == value], a, b, "exploration", "rovers_survived")
+                rows.append({**row, "protocol": protocol, "meteorites_per_step": f"{value:g}"})
+        for a, b in METEOR_COMPARISONS:
+            rows.append({**_mean_survival_test(sub, a, b), "protocol": protocol, "meteorites_per_step": "mean of all"})
+        tables.append(holm(pd.DataFrame(rows)))
+    return pd.concat(tables, ignore_index=True) if tables else pd.DataFrame()
+
+
 # ----------------------------------------------------------------------
 # Report
 # ----------------------------------------------------------------------
+def _num(value: float, digits: int = 2) -> str:
+    """A mean for a table; a dash where no rover was left to measure it."""
+
+    return "–" if pd.isna(value) else f"{value:.{digits}f}"
+
+
 def _pct(rate: float, low: float, high: float) -> str:
     return f"{100 * rate:.1f}% [{100 * low:.0f}–{100 * high:.0f}]"
 
@@ -540,7 +669,8 @@ def write_report(out: Path, args: argparse.Namespace, results: dict[str, Any], s
                   f"({CONDITIONING_METEOR.warning_steps} steps). Defaults of `MeteorConfig` and "
                   "`ConditionedFearConfig`. Plain rovers never react; all anxious rovers shelter while "
                   "meteors fall within reach (innate response); only the conditioned rover also "
-                  "shelters on the sign alone; fuzzy rules shelter at every sign by a fixed rule. "
+                  "shelters on the sign alone; the fuzzy rules know nothing of the sign, so the fuzzy "
+                  "rover too shelters only while meteors fall. "
                   "*Exposed steps*: steps out of shelter with meteors within reach, per shower and "
                   f"rover, mean over showers {', '.join(map(str, LEARNT_SHOWERS))} (sign learnt) and in "
                   "the last shower (after extinction); this is what the anticipation changes. The "
@@ -554,15 +684,16 @@ def write_report(out: Path, args: argparse.Namespace, results: dict[str, Any], s
              "Meteor hits / rover", "Damage / shower faced",
              "Shelter steps / false alarm faced", "Final association V", "Trials paired / unpaired"],
             [[r.condition, _pct(r.survival_rate, r.survival_ci_low, r.survival_ci_high),
-              f"{r.exposed_learnt_mean:.2f} / {r.exposed_after_extinction_mean:.2f}",
+              f"{_num(r.exposed_learnt_mean)} / {_num(r.exposed_after_extinction_mean)}",
               f"{r.meteor_hits_mean:.2f}",
               f"{r.damage_per_shower_mean:.2f} ± {1.96 * (r.damage_per_shower_sem if r.damage_per_shower_sem == r.damage_per_shower_sem else 0):.2f}",
-              f"{r.shelter_per_false_alarm_mean:.2f}", f"{r.cue_association_mean:.2f}",
+              _num(r.shelter_per_false_alarm_mean), f"{r.cue_association_mean:.2f}",
               f"{r.paired_trials_mean:.1f} / {r.unpaired_trials_mean:.1f}"]
              for r in rates.itertuples()]))
         text += ["", ("Association V fades slowly between trials (`ConditionedFearConfig.decay`); "
                       "the swarm also learns from radio packets."), "",
-                 "Association V with the sky sign (mean over simulations):", ""]
+                 ("Association V with the sky sign (mean over the rovers still operational; a destroyed "
+                  "rover keeps its last V and would hide the extinction):"), ""]
         conditioned = curve[curve["condition"] == CONDITIONED]
         marks = sorted({s + CONDITIONING_METEOR.warning_steps + CONDITIONING_METEOR.duration_steps + CUE_CHECKPOINT
                         for s in CONDITIONING_SHOWERS} | {s + CONDITIONING_METEOR.warning_steps + CUE_CHECKPOINT
@@ -571,10 +702,68 @@ def write_report(out: Path, args: argparse.Namespace, results: dict[str, Any], s
         for mark in marks:
             row = conditioned[conditioned["step"] >= mark].head(1)
             if not row.empty:
-                points.append([str(int(row["step"].iloc[0])), f"{row['mean'].iloc[0]:.3f}"])
-        text.append(_table(["Step", f"V ({CONDITIONED})"], points))
+                points.append([str(int(row["step"].iloc[0])), _num(row["mean"].iloc[0], 3),
+                               str(int(row["n"].iloc[0]))])
+        text.append(_table(["Step", f"V ({CONDITIONED})", "Rovers operational"], points))
         text += ["", "Paired tests:", "", _test_table(tests), "",
                  "![conditioned fear](plots/conditioning.png)", ""]
+    if "meteors" in results:
+        rates, tests = results["meteors"]
+        meteor = CONDITIONING_METEOR
+        protocols = [p for p, _, _ in METEOR_PROTOCOLS if p in set(rates["protocol"])]
+        schedules = "; ".join(
+            f"*{name}*: showers at {', '.join(map(str, showers))}"
+            + (f", the sign alone at {', '.join(map(str, alarms))}" if alarms else "")
+            for name, showers, alarms in METEOR_PROTOCOLS if name in protocols)
+        text += ["## 6. Survival against the number of meteorites", "",
+                 (f"Exploration, {', '.join(f'{v:g}' for v in METEOR_INTENSITIES)} meteorites per shower step on "
+                  f"average (`MeteorConfig.intensity`; a shower lasts {meteor.duration_steps} steps, so "
+                  f"{', '.join(f'{v * meteor.duration_steps:g}' for v in METEOR_INTENSITIES)} per shower), "
+                  f"each shower around the rover and announced by the sign ({meteor.warning_steps} steps). "
+                  f"Two protocols: {schedules} (the first is that of section 5; the signs alone extinguish "
+                  f"the fear before the last shower). A meteorite destroys a rover in its cell "
+                  f"({meteor.direct_hull_damage:g} hull points) and damages one up to {meteor.impact_radius} "
+                  f"cells away ({meteor.splash_hull_damage:g}/d²); a shelter takes "
+                  f"{100 * meteor.shelter_protection:.0f}% of the damage. One rover; all three conditions "
+                  "drive by the same fuzzy terrain rules and differ only in the reaction to the sky: none, "
+                  "the innate response (shelter while meteors fall within reach; the fuzzy rover reacts so, "
+                  "as its rules know nothing of the sign) and conditioned fear (also on the learnt sign). "
+                  "Without a shelter within reach every rover goes on with its mission."), ""]
+        conditions = [c for c, _, _ in METEOR_CONDITIONS if c in set(rates["condition"])]
+        keys = [(p, v) for p in protocols for v in sorted(rates[rates.protocol == p]["value"].unique())]
+
+        def cell(protocol: str, value: float, condition: str, columns: tuple[str, ...]) -> str:
+            row = rates[(rates.protocol == protocol) & (rates.value == value) & (rates.condition == condition)]
+            if row.empty:
+                return "–"
+            if len(columns) == 3:
+                return _pct(*row[list(columns)].iloc[0])
+            return _num(row[columns[0]].iloc[0])
+
+        headers = ["Protocol", "Meteorites / step (/ shower)", *conditions]
+        for title, columns in (
+            ("Rover survival", ("survival_rate", "survival_ci_low", "survival_ci_high")),
+            ("Rovers lost to meteorites (the other losses: terrain, wheels, battery)",
+             ("lost_to_meteors_rate", "lost_to_meteors_ci_low", "lost_to_meteors_ci_high")),
+            ("Steps out of shelter under falling meteors, per shower faced (mean)", ("exposed_per_shower_mean",)),
+        ):
+            text += [f"{title}:", ""]
+            text.append(_table(headers, [[p, f"{v:g} ({v * meteor.duration_steps:g})",
+                                          *[cell(p, v, c, columns) for c in conditions]] for p, v in keys]))
+            text.append("")
+        alarm_keys = [(p, v) for p, v in keys if any(name == p and alarms for name, _, alarms in METEOR_PROTOCOLS)]
+        if alarm_keys:
+            text += [("Steps in shelter per false alarm faced (mean; the price of answering the sign; "
+                      "– where no rover was left to face one):"), ""]
+            text.append(_table(headers, [[p, f"{v:g} ({v * meteor.duration_steps:g})",
+                                          *[cell(p, v, c, ("shelter_per_false_alarm_mean",)) for c in conditions]]
+                                         for p, v in alarm_keys]))
+            text.append("")
+        for protocol in protocols:
+            text += [(f"Paired tests of survival, {protocol} (McNemar at each number of meteorites; Wilcoxon "
+                      "over the maps for the survival averaged over all numbers; Holm within the table):"), "",
+                     _test_table(tests[tests["protocol"] == protocol], "meteorites_per_step"), ""]
+        text += ["![survival against the number of meteorites](plots/meteors.png)", ""]
     report = out / "report.md"
     report.write_text("\n".join(text), encoding="utf-8")
     return report
@@ -590,14 +779,19 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--base-seed", type=int, default=1000, help="First held-out seed.")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--parts", nargs="+", default=["swarm", "ablation", "sensitivity", "noise"],
-                        choices=["swarm", "ablation", "sensitivity", "noise", "conditioning"])
+                        choices=["swarm", "ablation", "sensitivity", "noise", "conditioning", "meteors"])
     parser.add_argument("--max-steps", type=int, default=500)
     parser.add_argument("--map", dest="map_source", default=SimulationConfig().map_source,
                         choices=MAP_SOURCES,
-                        help="Terrain: mars (Jezero crater) or atacama (Atacama Desert). "
-                        "The seed picks the part of the map.")
+                        help="Terrain: mars (Jezero crater), atacama (Atacama Desert), "
+                        "or procedural. The seed picks a real-map window or generates "
+                        "procedural terrain.")
     parser.add_argument("--cell-m", type=float, default=None,
                         help="Size of one hex cell in metres (default: 50 mars, 20 atacama).")
+    parser.add_argument("--gorges", action=argparse.BooleanOptionalAction, default=False,
+                        help="Enable procedural gorge and canyon generation.")
+    parser.add_argument("--gorge-extent", choices=("full", "partial"), default="full",
+                        help="Procedural gorge extent: full trunk or partial trunk.")
     parser.add_argument("--output", type=Path, default=Path("results") / "study")
     parser.add_argument("--report-only", action="store_true",
                         help="Rebuild tables, figures and the report from the saved episodes.csv (no simulations).")
@@ -613,13 +807,24 @@ def main(argv: list[str] | None = None) -> int:
     (out / "plots").mkdir(parents=True, exist_ok=True)
     if args.report_only:
         frame = pd.read_csv(out / "episodes.csv")
-        seconds = None
+        # The header names the maps and runs of the saved episodes, not the
+        # defaults of this command line.
+        main_seeds = frame.loc[frame["part"] != "sensitivity", "seed"]
+        seeds = main_seeds if len(main_seeds) else frame["seed"]
+        args.base_seed, args.runs = int(seeds.min()), int(seeds.nunique())
+        sens_seeds = frame.loc[frame["part"] == "sensitivity", "seed"]
+        if len(sens_seeds):
+            args.sens_runs = int(sens_seeds.nunique())
+        saved = out / "run.json"
+        seconds = json.loads(saved.read_text(encoding="utf-8")).get("seconds") if saved.exists() else None
     else:
         base = SimulationConfig(
             max_steps=args.max_steps,
             exploration_budget=args.max_steps,
             map_source=args.map_source,
             cell_m=args.cell_m,
+            procedural_gorges_enabled=args.gorges,
+            procedural_gorge_extent=args.gorge_extent,
         )
         tasks = build_tasks(args, base)
         print(f"Running {len(tasks)} simulations on held-out seeds {args.base_seed}+ ...")
@@ -635,6 +840,8 @@ def main(argv: list[str] | None = None) -> int:
         # Saved before the tables and figures, so a failure there loses nothing
         # (rebuild with --report-only).
         frame.to_csv(out / "episodes.csv", index=False, float_format="%.6g")
+        (out / "run.json").write_text(
+            json.dumps({"simulations": len(frame), "seconds": round(seconds, 1)}), encoding="utf-8")
 
     from src.analytics import study_plots
 
@@ -675,6 +882,13 @@ def main(argv: list[str] | None = None) -> int:
             rates, curve, CONDITIONING_METEOR, out / "plots" / "conditioning.png"
         )
         results["conditioning"] = (rates, tests, curve)
+    if "meteors" in args.parts:
+        sub = frame[frame["part"] == "meteors"]
+        rates, tests = meteor_rows(sub), meteor_tests(sub)
+        rates.to_csv(out / "meteors.csv", index=False, float_format="%.4f")
+        tests.to_csv(out / "meteor_tests.csv", index=False, float_format="%.4g")
+        study_plots.plot_meteors(rates, CONDITIONING_METEOR, out / "plots" / "meteors.png")
+        results["meteors"] = (rates, tests)
 
     report = write_report(out, args, results, seconds)
     print(report.read_text(encoding="utf-8"))

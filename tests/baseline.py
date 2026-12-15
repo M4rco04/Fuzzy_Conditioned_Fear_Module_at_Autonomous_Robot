@@ -1,5 +1,9 @@
-"""Regression baseline: episode metrics recorded before the meteor and
-conditioned-fear extension.
+"""Regression baseline: episode metrics of the default settings.
+
+Recorded before the meteor and conditioned-fear extension, and again when the
+rover stopped charging next to a dust storm while its battery covers the way
+out (``solar_reserve``, ``src/navigation/energy.py``). That rule changed only
+the runs in which the time spent charging changed; the others stayed equal.
 
 ``python -m tests.baseline`` rewrites ``tests/data/baseline_metrics.json``;
 run it only on a commit whose behaviour is the reference.

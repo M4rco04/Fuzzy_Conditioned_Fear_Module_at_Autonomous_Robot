@@ -63,6 +63,52 @@ canvas {
   display: block;
 }
 
+/* Right of the hazard panel, which fills the bottom left corner. */
+.gorge-controls {
+  position: fixed;
+  z-index: 4;
+  left: calc(min(23rem, 100vw - 2rem) + 2rem);
+  bottom: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid rgba(224, 168, 113, 0.38);
+  border-radius: 0.45rem;
+  background: rgba(13, 15, 21, 0.93);
+  color: #f5f0e8;
+  font-size: 0.75rem;
+  pointer-events: auto;
+}
+
+.gorge-controls label {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+@media (max-width: 1080px) {
+  .gorge-controls {
+    top: 3.6rem;
+    bottom: auto;
+    left: 1rem;
+  }
+}
+
+.light-debug-label {
+  position: fixed;
+  z-index: 5;
+  top: 3.6rem;
+  left: 1rem;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid rgba(224, 168, 113, 0.45);
+  border-radius: 0.35rem;
+  background: rgba(13, 15, 21, 0.9);
+  color: #f2c28f;
+  font-size: 0.72rem;
+  pointer-events: none;
+}
+
 .terrain-tooltip {
   position: fixed;
   z-index: 2;
@@ -373,7 +419,8 @@ canvas {
 }
 
 /* ------------------------------------------------------------------ */
-/* Hazard scenarios panel                                              */
+/* Hazard panel: meteor showers in the simulation, demonstrations and   */
+/* the conditioned fear of the rover in view                            */
 /* ------------------------------------------------------------------ */
 .hazard-panel {
   position: fixed;
@@ -409,6 +456,26 @@ canvas {
   display: flex;
   flex-direction: column;
   gap: 0.55rem;
+}
+
+.hazard-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.hazard-group h3 {
+  margin: 0;
+  color: #f2c28f;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.hazard-group h3 em {
+  margin-left: 0.3rem;
+  color: #8f98a6;
+  font-style: normal;
+  font-weight: 400;
 }
 
 .hazard-buttons {
@@ -447,6 +514,11 @@ canvas {
   background: #222733;
 }
 
+.hazard-panel button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
 .hazard-collapse {
   min-width: 1.6rem;
   padding: 0.1rem 0.4rem !important;
@@ -459,7 +531,7 @@ canvas {
   color: #b8c0cc;
 }
 
-.hazard-mode-hint {
+.hazard-note {
   margin: 0;
   color: #8f98a6;
   font-size: 0.66rem;
@@ -482,7 +554,6 @@ canvas {
 }
 
 .hazard-summary,
-.hazard-stimulus,
 .hazard-outcome {
   margin: 0;
   line-height: 1.35;
@@ -493,66 +564,48 @@ canvas {
   font-size: 0.68rem;
 }
 
-.hazard-stimulus {
-  color: #ffb347;
-}
-
-.hazard-levels {
+.hazard-fear-rows {
   display: flex;
   flex-direction: column;
   gap: 0.22rem;
 }
 
-.hazard-level {
-  display: flex;
-  justify-content: space-between;
+.hazard-fear-row {
+  display: grid;
+  grid-template-columns: 6.8rem 1fr;
+  align-items: center;
+  gap: 0.4rem;
   padding: 0.25rem 0.45rem;
   border: 1px solid rgba(184, 192, 204, 0.18);
   border-radius: 0.3rem;
-  color: #6f7785;
-  transition: background 0.2s, color 0.2s, border-color 0.2s;
+  color: #8f98a6;
 }
 
-.hazard-level em {
+.hazard-fear-row[data-row="fear"],
+.hazard-fear-row[data-row="hull"] {
+  grid-template-columns: 6.8rem 1fr auto;
+}
+
+.hazard-fear-row em {
+  color: #dfe4ea;
   font-style: normal;
-  font-size: 0.64rem;
+  font-size: 0.68rem;
+  line-height: 1.3;
 }
 
-.hazard-level.active {
+.hazard-fear-row.active {
   border-color: rgba(127, 215, 255, 0.7);
-  background: rgba(127, 215, 255, 0.14);
-  color: #dff4ff;
+  background: rgba(127, 215, 255, 0.12);
   animation: hazard-pulse 0.6s ease-in-out infinite alternate;
 }
 
-.hazard-level.used {
-  border-color: rgba(127, 215, 255, 0.35);
-  color: #b8c0cc;
-}
-
-.hazard-level[data-level="emotional"].active,
-.hazard-level[data-level="emotional"].used {
-  border-color: rgba(255, 90, 74, calc(0.3 + var(--stress, 0) * 0.6));
-  background: rgba(255, 90, 74, calc(var(--stress, 0) * 0.22));
-}
+.hazard-fear-row[data-tone="ok"] em { color: #72e0b0; }
+.hazard-fear-row[data-tone="warn"] em { color: #ffb347; }
+.hazard-fear-row[data-tone="bad"] em { color: #ff7a6a; }
 
 @keyframes hazard-pulse {
   from { box-shadow: 0 0 0 rgba(127, 215, 255, 0); }
   to { box-shadow: 0 0 0.6rem rgba(127, 215, 255, 0.35); }
-}
-
-.hazard-timing {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.hazard-timing-label,
-.hazard-timing em {
-  color: #8f98a6;
-  font-style: normal;
-  font-size: 0.66rem;
 }
 
 .hazard-track {
@@ -566,14 +619,20 @@ canvas {
   position: absolute;
   inset: 0 auto 0 0;
   border-radius: 999px;
-  background: #ff5a4a;
+  background: #ffb347;
   transition: width 0.3s;
 }
 
-.hazard-track b[data-ok="1"] {
-  background: #72e0b0;
+/* Fear strong enough to act on. */
+.hazard-track b[data-acts="1"] {
+  background: #ff5a4a;
 }
 
+.hazard-track b[data-level="ok"] { background: #72e0b0; }
+.hazard-track b[data-level="warn"] { background: #ffb347; }
+.hazard-track b[data-level="bad"] { background: #ff5a4a; }
+
+/* Response threshold of the fear. */
 .hazard-track u {
   position: absolute;
   top: -0.2rem;
@@ -583,11 +642,15 @@ canvas {
   text-decoration: none;
 }
 
-.hazard-outcome[data-outcome="survived"] {
+.hazard-outcome[data-outcome="ok"] {
   color: #72e0b0;
 }
 
-.hazard-outcome[data-outcome="lost"] {
+.hazard-outcome[data-outcome="warn"] {
+  color: #ffb347;
+}
+
+.hazard-outcome[data-outcome="bad"] {
   color: #ff7a6a;
 }
 
@@ -617,25 +680,12 @@ canvas {
   color: #8f98a6;
 }
 
-.hazard-counter em[data-level="conditioned"],
-.hazard-counter em[data-level="unconditioned"] {
-  color: #7fd7ff;
+.hazard-counter[data-acts="1"] {
+  border-color: rgba(255, 90, 74, 0.6);
 }
 
-.hazard-pips {
-  display: inline-flex;
-  gap: 2px;
-}
-
-.hazard-pips i {
-  width: 0.38rem;
-  height: 0.38rem;
-  border-radius: 50%;
-  background: #333946;
-}
-
-.hazard-pips i.on {
-  background: #7fd7ff;
+.hazard-counter[data-acts="1"] em {
+  color: #ff8a7a;
 }
 
 .hazard-log {

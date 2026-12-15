@@ -59,8 +59,9 @@ class EnvironmentEvents:
         self.event_start_step: int | None = None
         self.shower_start_step: int | None = None
         self.impacts_this_step: list[Impact] = []
-        # Requested event starts: True = false alarm (sign without shower).
-        self._pending: deque[bool] = deque()
+        # Requested event starts: (false alarm = sign without shower, centre
+        # of the zone or None for ``zone_center``).
+        self._pending: deque[tuple[bool, Position | None]] = deque()
         # Impacts forced into the next step (tests, scripted scenarios).
         self._forced: list[tuple[Position, float]] = []
         self._zone_cells: list[Position] = []
@@ -110,6 +111,10 @@ class EnvironmentEvents:
             "shower_active": self.shower_active,
             "center": list(self.center) if self.center is not None else None,
             "radius": self.radius,
+            "impact_radius": int(self.config.impact_radius),
+            "direct_hull_damage": float(self.config.direct_hull_damage),
+            "splash_hull_damage": float(self.config.splash_hull_damage),
+            "shelter_protection": float(self.config.shelter_protection),
             "event_id": self.event_id,
             "sky_color": "#{:02x}{:02x}{:02x}".format(*self.sky_signature),
             "showers": self.showers,
@@ -126,15 +131,19 @@ class EnvironmentEvents:
 
         return self.phase != "idle" or bool(self._pending)
 
-    def trigger_shower(self) -> None:
-        """Start a warning followed by a shower at the next step."""
+    def trigger_shower(self, center: Position | None = None) -> None:
+        """Start a warning followed by a shower at the next step.
 
-        self._pending.append(False)
+        ``center``: middle of the zone, e.g. the cell of the rover the viewer
+        follows (None = ``zone_center`` of the configuration).
+        """
 
-    def trigger_warning_only(self) -> None:
+        self._pending.append((False, center))
+
+    def trigger_warning_only(self, center: Position | None = None) -> None:
         """Start a warning without a shower (false alarm) at the next step."""
 
-        self._pending.append(True)
+        self._pending.append((True, center))
 
     def force_impact(self, position: Position, power: float = 0.2) -> None:
         """Make an impact hit ``position`` in the next step, in any phase."""
@@ -185,15 +194,15 @@ class EnvironmentEvents:
 
         if cfg.trigger == "scheduled":
             if step in cfg.schedule:
-                self._pending.append(False)
+                self.trigger_shower()
             if step in cfg.false_alarm_schedule:
-                self._pending.append(True)
+                self.trigger_warning_only()
 
         if self.phase in ("idle", "cooldown"):
             # A waiting event starts only after the cooldown (one trial per
             # event; two events never merge into one long sign).
             if self._pending and self.phase == "idle":
-                self._start_warning(self._pending.popleft())
+                self._start_warning(*self._pending.popleft())
             elif (
                 cfg.trigger == "random"
                 and self.phase == "idle"
@@ -208,12 +217,12 @@ class EnvironmentEvents:
     # ------------------------------------------------------------------
     # Internals
     # ------------------------------------------------------------------
-    def _start_warning(self, false_alarm: bool) -> None:
+    def _start_warning(self, false_alarm: bool, center: Position | None = None) -> None:
         self.event_id += 1
         self.false_alarm = bool(false_alarm)
         self.event_start_step = int(self.model.step_count)
         self.shower_start_step = None
-        self._choose_zone()
+        self._choose_zone(center)
         self.phase = "warning"
         self.phase_step = 0
         self._record(
@@ -244,11 +253,12 @@ class EnvironmentEvents:
         self.cooldown_left = cooldown
         self.phase_step = 0
 
-    def _choose_zone(self) -> None:
+    def _choose_zone(self, center: Position | None = None) -> None:
         cfg = self.config
         model = self.model
-        center: Position | None = None
-        if isinstance(cfg.zone_center, tuple):
+        if center is not None:
+            center = tuple(center)  # type: ignore[assignment]
+        elif isinstance(cfg.zone_center, tuple):
             center = tuple(cfg.zone_center)  # type: ignore[assignment]
         elif cfg.zone_center == "rover":
             active = [r for r in model.rovers() if r.is_active and r.pos is not None]

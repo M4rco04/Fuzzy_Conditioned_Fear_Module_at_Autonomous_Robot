@@ -19,11 +19,17 @@ export class TerrainMaterial {
    * @param {{x: number, y: number, type: string}} cell Terrain cell.
    * @returns {THREE.Material} Configured terrain material.
    */
-  create(cell) {
+  create(cell, { unlit = false, vertexColors = false } = {}) {
     const texture = this.assets.cubeTextures[cell.type] ?? this.assets.safeRegolith;
     const material = cell.type === "DeepShadow"
-      ? new THREE.MeshBasicMaterial({ map: texture })
-      : new THREE.MeshStandardMaterial({ map: texture, roughness: 0.9 });
+      ? new THREE.MeshBasicMaterial({ map: texture, vertexColors })
+      : unlit
+        ? new THREE.MeshBasicMaterial({ map: texture, vertexColors })
+        : new THREE.MeshStandardMaterial({
+          map: texture,
+          roughness: 0.9,
+          vertexColors,
+        });
     const random = new CellRandom(cell);
     const transform = new THREE.Vector4(
       1.35 + random.next() * 0.45,

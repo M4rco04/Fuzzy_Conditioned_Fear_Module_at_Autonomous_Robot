@@ -19,7 +19,14 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from src.analytics.analysis_plots import TEXT, TEXT_MUTED, VARIANT_COLORS, _save, _style
+from src.analytics.analysis_plots import (
+    SURFACE,
+    TEXT,
+    TEXT_MUTED,
+    VARIANT_COLORS,
+    _save,
+    _style,
+)
 
 BLUE, ORANGE, AQUA, VIOLET = VARIANT_COLORS
 
@@ -198,5 +205,51 @@ def plot_conditioning(rates: pd.DataFrame, curve: pd.DataFrame, meteor, path: Pa
     return _save(fig, path)
 
 
-__all__ = ["plot_ablation", "plot_conditioning", "plot_noise", "plot_sensitivity", "plot_swarm_controls"]
+def _sky_color(condition: str) -> str:
+    """Hue of a reaction to the sky (meteor figure): blue none (as the plain
+    rover), aqua the innate response, orange conditioned fear (the anxiety
+    mechanism). The lines keep this order from bottom to top, so only
+    neighbouring hues meet (validated as adjacent pairs on the dark
+    surface)."""
+
+    name = condition.lower()
+    if "innate" in name:
+        return AQUA
+    if "conditioned" in name:
+        return ORANGE
+    return BLUE
+
+
+def plot_meteors(rates: pd.DataFrame, meteor, path: Path) -> Path:
+    """Survival against the number of meteorites, one panel per protocol."""
+
+    _style()
+    protocols = list(dict.fromkeys(rates["protocol"]))
+    fig, axes = plt.subplots(1, len(protocols), figsize=(6.4 * len(protocols), 4.6), sharey=True, squeeze=False)
+    for axis, protocol in zip(axes[0], protocols):
+        part = rates[rates["protocol"] == protocol]
+        values = sorted(part["value"].unique())
+        for condition in dict.fromkeys(part["condition"]):
+            sub = part[part["condition"] == condition].sort_values("value")
+            color = _sky_color(condition)
+            axis.plot(sub["value"], sub["survival_rate"] * 100, label=condition, color=color, lw=2, marker="o",
+                      ms=6, mec=SURFACE, mew=1.5, solid_capstyle="round", zorder=3)
+            axis.fill_between(sub["value"], sub["survival_ci_low"] * 100, sub["survival_ci_high"] * 100,
+                              color=color, alpha=0.12, lw=0, zorder=2)
+        axis.set_xticks(values, [f"{v:g}\n({v * meteor.duration_steps:g})" for v in values])
+        axis.set_xlabel("Meteorites per shower step (per shower)")
+        axis.set_title(protocol, loc="left")
+        axis.set_ylim(0, 102)
+        axis.grid(alpha=0.5)
+    axes[0][0].set_ylabel("Rover survival [%]")
+    axes[0][0].legend(frameon=False, loc="upper right")
+    fig.suptitle("Survival against the number of meteorites: the same fuzzy terrain rules, a different reaction "
+                 "to the sky (band = 95% CI)", x=0.01, ha="left", fontsize=11)
+    fig.tight_layout()
+    return _save(fig, path)
+
+
+__all__ = [
+    "plot_ablation", "plot_conditioning", "plot_meteors", "plot_noise", "plot_sensitivity", "plot_swarm_controls",
+]
 

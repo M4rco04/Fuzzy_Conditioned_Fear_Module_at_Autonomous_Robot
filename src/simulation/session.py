@@ -36,6 +36,9 @@ class RoverSnapshot:
     fear_entries: int
     fear_records: int
     last_effect: dict[str, Any]
+    # What ended the mission of a lost rover: "meteor", "hull", "wheels",
+    # "battery" or "overturned".
+    loss_cause: str | None = None
     meteor_hits: int = 0
     meteor_damage: float = 0.0
     # Conditioned fear of the sky sign: strongest association, fear the sky
@@ -50,9 +53,15 @@ class RoverSnapshot:
     cue_imprints: int = 0
     cue_radio: int = 0
     # Shelter reaction: target cell and "seeking" / "in_shelter" /
-    # "no_shelter" (None when the rover does not shelter).
+    # "no_shelter" (none known within reach: it drives on), None when the
+    # rover does not shelter.
     shelter_target: tuple[int, int] | None = None
     shelter_state: str | None = None
+    # Meteors fall within reach of the rover (kept until the shower ends).
+    sees_shower: bool = False
+    # What the rover reacts to in the sky: "none", "innate" or "conditioned"
+    # (NavigationStrategy.sky_response).
+    sky_response: str = "none"
 
 
 @dataclass(frozen=True)
@@ -155,6 +164,7 @@ class SimulationSession:
                     fear_entries=int(rover.fear_entries),
                     fear_records=len(rover.anxiety_memory),
                     last_effect=_json_safe(rover.last_effect),
+                    loss_cause=rover.loss_cause,
                     meteor_hits=int(rover.meteor_hits),
                     meteor_damage=_safe_float(rover.meteor_damage),
                     cue_association=_safe_float(rover.cue_association()),
@@ -168,6 +178,8 @@ class SimulationSession:
                     ),
                     shelter_target=rover.shelter_target,
                     shelter_state=rover.shelter_state,
+                    sees_shower=bool(rover.sees_shower),
+                    sky_response=_sky_response(rover),
                 )
             )
 
@@ -198,9 +210,18 @@ class SimulationSession:
         )
 
 
+def _sky_response(rover) -> str:
+    response = getattr(rover.strategy, "sky_response", None)
+    return "none" if response is None else str(response(rover))
+
+
 def _environment_state(model: MarsSimulation) -> dict[str, Any]:
     environment = model.environment
     state = environment.state()
+    # The association from which a learnt sign sends a rover to a shelter,
+    # and from which it slows down.
+    state["response_threshold"] = float(model.config.conditioned_fear.response_threshold)
+    state["slowdown_threshold"] = float(model.config.conditioned_fear.slowdown_threshold)
     state["impacts"] = [
         {"position": list(impact.position), "power": impact.power}
         for impact in environment.impacts_this_step

@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import http.client
 import json
+import re
 import threading
 import urllib.request
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urlparse
+
+import pytest
 
 from server.server import STATIC_FILES, WebServer
 
@@ -19,6 +25,25 @@ def _request_json(url: str, method: str = "GET", payload: bytes | None = None):
     )
     with urllib.request.urlopen(request, timeout=10) as response:
         return response.status, json.loads(response.read().decode("utf-8"))
+
+
+def _request_static(url: str):
+    with urllib.request.urlopen(url, timeout=10) as response:
+        return response.status, response.headers.get("Content-Type"), response.read()
+
+
+@pytest.fixture
+def running_server():
+    server = WebServer(
+        port=0, width=8, height=8, num_rovers=0, seed=17
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.port}"
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
 
 
 def test_server_terrain_and_simulation_api():
@@ -134,6 +159,71 @@ def test_meteor_api_triggers_sky_warning():
     finally:
         plain.shutdown()
         thread.join(timeout=5)
+
+
+def test_a_shower_falls_around_the_rover_the_viewer_follows():
+    from urllib.error import HTTPError
+
+    from config.config import ConditionedFearConfig, MeteorConfig
+
+    server = WebServer(
+        port=0, width=20, height=20, num_rovers=2, seed=17, navigation_mode="emotional",
+        meteor=MeteorConfig(enabled=True, trigger="manual", zone_center="random"),
+        conditioned_fear=ConditionedFearConfig(enabled=True),
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.port}"
+    try:
+        _, before = _request_json(base + "/api/simulation/state")
+        rover = before["rovers"][1]
+        assert rover["sky_response"] == "conditioned"
+        assert rover["sees_shower"] is False
+        assert before["environment"]["response_threshold"] == 0.5
+        assert before["environment"]["slowdown_threshold"] == 0.25
+        assert before["environment"]["impact_radius"] == 3
+        _, warned = _request_json(
+            base + "/api/simulation/meteor", method="POST",
+            payload=json.dumps({"rover_id": rover["rover_id"]}).encode(),
+        )
+        assert warned["environment"]["phase"] == "warning"
+        # The zone lies around the rover where it stood when the sign began.
+        assert warned["environment"]["center"] == list(rover["position"])
+
+        _request_json(base + "/api/simulation/reset", method="POST", payload=b"{}")
+        with pytest.raises(HTTPError) as refused:
+            _request_json(
+                base + "/api/simulation/false-alarm", method="POST",
+                payload=json.dumps({"rover_id": 99}).encode(),
+            )
+        assert refused.value.code == 400
+        assert "no rover 99" in json.loads(refused.value.read().decode("utf-8"))["error"]
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+
+
+def test_the_viewer_starts_with_meteors_on_the_panel_button(monkeypatch):
+    import server.server as module
+
+    seen: dict = {}
+
+    class Recorder:
+        def __init__(self, **kwargs):
+            seen.clear()
+            seen.update(kwargs)
+
+        def serve_forever(self):
+            pass
+
+    monkeypatch.setattr(module, "WebServer", Recorder)
+    module.main(["--rovers", "1"])
+    assert seen["meteor"].enabled and seen["meteor"].trigger == "manual"
+    assert seen["conditioned_fear"].enabled
+    module.main(["--no-meteors"])
+    assert not seen["meteor"].enabled
+    module.main(["--meteors", "--meteor-trigger", "scheduled", "--meteor-schedule", "40"])
+    assert seen["meteor"].trigger == "scheduled" and seen["meteor"].schedule == (40,)
 
 
 def test_api_snapshot_carries_the_conditioned_fear_of_the_sky():
@@ -291,21 +381,85 @@ def test_the_snapshot_shows_where_the_rover_shelters():
     assert snapshot["rovers"][0]["shelter_state"] is None
 
 
-def test_every_imported_viewer_module_is_served():
-    """A module missing from STATIC_FILES is a 404 that breaks the whole 3D view."""
+def _relative_imports(source: str) -> set[str]:
+    static_import = re.compile(
+        r"""\b(?:import|export)\s+(?:[^'"]*?\sfrom\s*)?["'](\.{1,2}/[^'"]+)["']""",
+        re.DOTALL,
+    )
+    dynamic_import = re.compile(
+        r"""\bimport\s*\(\s*["'](\.{1,2}/[^'"]+)["']\s*\)"""
+    )
+    return set(static_import.findall(source)) | set(dynamic_import.findall(source))
 
-    import re
-    from pathlib import Path
 
-    from server.server import STATIC_FILES
+class _HTMLAssetParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.references: list[str] = []
 
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        reference = attributes.get("src") if tag == "script" else None
+        if tag == "link":
+            reference = attributes.get("href")
+        if reference:
+            self.references.append(reference)
+
+
+def _assert_served(base_url: str, url_path: str, expected_content_type: str | None = None):
+    status, content_type, body = _request_static(base_url + url_path)
+    assert status == 200, url_path
+    assert body
+    if expected_content_type:
+        assert content_type is not None
+        assert content_type.startswith(expected_content_type), (url_path, content_type)
+
+
+def test_all_javascript_modules_and_relative_imports_are_served(running_server):
     root = Path(__file__).resolve().parents[1] / "server"
-    served = {path for path, _ in STATIC_FILES.values()}
-    missing = []
-    for module in (root / "js").rglob("*.js"):
-        text = module.read_text(encoding="utf-8")
-        for spec in re.findall(r"""(?:from|import)\s*\(?\s*["'](\.{1,2}/[^"']+)["']""", text):
-            target = (module.parent / spec).resolve().relative_to(root).as_posix()
-            if target not in served:
-                missing.append(f"{module.relative_to(root)} -> {target}")
-    assert not missing, missing
+    javascript_root = root / "js"
+    module_paths = set()
+
+    for source_path in javascript_root.rglob("*.js"):
+        relative_source = source_path.relative_to(root).as_posix()
+        module_paths.add("/" + relative_source)
+        source = source_path.read_text(encoding="utf-8")
+        for specifier in _relative_imports(source):
+            target = (source_path.parent / specifier).resolve()
+            assert target.is_file(), f"{source_path}: missing import {specifier}"
+            relative_target = target.relative_to(root).as_posix()
+            module_paths.add("/" + relative_target)
+
+    for module_path in sorted(module_paths):
+        _assert_served(running_server, module_path, "text/javascript")
+
+
+def test_index_html_assets_are_served(running_server):
+    root = Path(__file__).resolve().parents[1] / "server"
+    parser = _HTMLAssetParser()
+    parser.feed((root / "index.html").read_text(encoding="utf-8"))
+
+    for reference in parser.references:
+        assert reference.startswith("/"), reference
+        local_path = root / reference.lstrip("/")
+        assert local_path.is_file(), reference
+        expected_type = "text/javascript" if local_path.suffix == ".js" else None
+        _assert_served(running_server, reference, expected_type)
+
+
+@pytest.mark.parametrize(
+    "target",
+    ["/js/../server.py", "/js/%2e%2e/server.py", "/../config/config.py"],
+)
+def test_static_path_traversal_is_rejected(running_server, target):
+    parsed = urlparse(running_server)
+    connection = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=10)
+    try:
+        connection.request("GET", target)
+        response = connection.getresponse()
+        body = response.read()
+        assert response.status in (403, 404)
+        assert b"from __future__ import annotations" not in body
+        assert b"SimulationConfig" not in body
+    finally:
+        connection.close()

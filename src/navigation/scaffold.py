@@ -52,7 +52,7 @@ class ScaffoldStrategy:
 
         charge = seek_charging_spot(rover, observation, board)
         if charge is not None:
-            self._moves += 1
+            self._moves += int(charge.next_position is not None)
             return charge
 
         previous: Position | None = None

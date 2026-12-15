@@ -1,12 +1,13 @@
 /**
  * Shelters from meteor showers and the rovers' shelter reaction.
  *
- * - every shelter cell of the map (safe regolith next to boulders or a steep
- *   wall, sent once with the terrain) gets a thin blue hexagon outline;
+ * - every shelter cell of the map (safe regolith next to large boulders,
+ *   sent once with the terrain) gets a thin blue hexagon outline;
  * - a rover driving to a shelter gets a dashed line to the chosen cell and a
  *   pulsing marker on it;
  * - a rover waiting in its shelter gets a bright filled hexagon, a rover with
- *   no shelter in reach (it stops in safe mode) an orange one.
+ *   no shelter known within reach (it drives on with its mission and looks
+ *   for one) an orange one.
  */
 import * as THREE from "three";
 

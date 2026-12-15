@@ -7,7 +7,10 @@ from itertools import pairwise
 import pytest
 
 from config.config import MeteorConfig, SimulationConfig
+from src.analytics.metrics import collect_episode_metrics, collect_rover_metrics
 from src.model.model import MarsSimulation
+from src.model.types import hex_distance
+from src.navigation.shelter import is_shelter
 from src.navigation.types import NavigationDecision
 from tests.conftest import layout, make_model
 
@@ -42,6 +45,12 @@ def meteor_model(meteor: MeteorConfig, *, overrides=None, rover_at=None, **kwarg
         model.grid.move_agent(rover, rover_at)
         rover.path = [rover_at]
     return model
+
+
+def beside(model, position):
+    """A cell next to ``position``: a hit there hurts, but does not destroy."""
+
+    return model.grid.get_neighborhood(position, include_center=False, radius=1)[0]
 
 
 def run_phases(model, steps):
@@ -188,41 +197,71 @@ def _hit(model, position, steps=1):
     return rover, before - rover.hull_condition
 
 
-def test_direct_hit_and_splash_damage():
-    meteor = MeteorConfig(enabled=True, trigger="manual")
-    model = meteor_model(meteor, rover_at=(4, 4))
+def _hit_event(model):
+    return [e for e in model.events_snapshot() if e["type"] == "meteor_hit"][-1]
+
+
+def test_a_central_hit_destroys_the_rover():
+    model = meteor_model(MeteorConfig(enabled=True, trigger="manual"), rover_at=(4, 4))
     rover, lost = _hit(model, (4, 4))
-    assert lost == pytest.approx(35.0, abs=1e-9)
-    hits = [e for e in model.events_snapshot() if e["type"] == "meteor_hit"]
-    assert hits and hits[-1]["rover_id"] == rover.unique_id
-    assert rover.meteor_hits == 1
-
-    model = meteor_model(meteor, rover_at=(4, 4))
-    _, lost = _hit(model, (4, 5))  # neighbour: within impact_radius 1
-    assert lost == pytest.approx(8.0, abs=1e-9)
-
-    model = meteor_model(meteor, rover_at=(4, 4))
-    _, lost = _hit(model, (4, 7))  # three cells away
-    assert lost == 0.0
+    assert lost == pytest.approx(100.0)
+    assert rover.is_destroyed and rover.mission_status == "destroyed"
+    assert rover.loss_cause == "meteor"
+    assert rover.status_reason == "destroyed by a meteorite"
+    assert rover.central_meteor_hits == 1
+    assert collect_rover_metrics(rover)["loss_cause"] == "meteor"
+    assert collect_episode_metrics(model)["lost_to_meteors"] == 1
 
 
-def test_shelter_absorbs_most_of_the_damage():
+@pytest.mark.parametrize(
+    "impact, damage",
+    # one, two, three and four cells away
+    [((4, 5), 35.0), ((4, 6), 35.0 / 4), ((4, 7), 35.0 / 9), ((4, 8), 0.0)],
+)
+def test_the_damage_falls_with_the_square_of_the_distance(impact, damage):
+    model = meteor_model(MeteorConfig(enabled=True, trigger="manual"), rover_at=(4, 4), height=10)
+    assert hex_distance((4, 4), impact) == impact[1] - 4
+    rover, lost = _hit(model, impact)
+    assert lost == pytest.approx(damage, abs=1e-9)
+    assert not rover.is_destroyed
+    assert rover.meteor_hits == int(damage > 0) and rover.central_meteor_hits == 0
+    if damage:
+        assert _hit_event(model)["distance"] == impact[1] - 4
+
+
+def test_a_shelter_takes_most_of_the_damage():
     meteor = MeteorConfig(enabled=True, trigger="manual")
     model = meteor_model(meteor, rover_at=(4, 4), overrides={(4, 5): "Boulders"})
-    _, lost = _hit(model, (4, 4))
-    assert lost == pytest.approx(35.0 * 0.2, abs=1e-9)
-    assert model.events_snapshot()[-1]["sheltered"] is True
+    rover, lost = _hit(model, (4, 4))
+    assert lost == pytest.approx(100.0 * 0.2, abs=1e-9)
+    assert not rover.is_destroyed  # survives even a hit on its own cell
+    assert _hit_event(model)["sheltered"] is True
 
 
-def test_hit_raises_stress_and_can_destroy():
+def test_only_large_boulders_make_a_shelter():
     meteor = MeteorConfig(enabled=True, trigger="manual")
-    model = meteor_model(meteor, rover_at=(4, 4))
-    rover, _ = _hit(model, (4, 4))
+    wall = meteor_model(meteor, rover_at=(4, 4), overrides={(4, 5): "SteepSlope"})
+    assert not is_shelter(wall, (4, 4))
+    rover, _ = _hit(wall, (4, 4))
+    assert rover.is_destroyed  # a steep wall gives no cover
+    boulders = meteor_model(meteor, rover_at=(4, 4), overrides={(4, 5): "Boulders"})
+    assert is_shelter(boulders, (4, 4))
+
+
+def test_a_near_miss_is_an_alarm_and_several_destroy():
+    model = meteor_model(MeteorConfig(enabled=True, trigger="manual"), rover_at=(4, 4))
+    rover, _ = _hit(model, (4, 5))
     assert rover.last_instant_stress >= 4.0 * 35.0 - 1e-9  # w_hull_damage * damage
-    rover.hull_condition = 20.0
-    _hit(model, (4, 4))
-    assert rover.mission_status == "destroyed"
-    assert rover.is_destroyed
+    assert rover.last_instant_stress >= model.config.homeostat.s_crit
+    _hit(model, (4, 5), steps=2)
+    assert rover.is_destroyed and rover.loss_cause == "meteor"
+
+
+@pytest.mark.parametrize("impact", [(4, 6), (4, 7)])  # two and three cells away
+def test_a_hit_two_or_three_cells_away_is_felt_but_no_alarm(impact):
+    model = meteor_model(MeteorConfig(enabled=True, trigger="manual"), rover_at=(4, 4))
+    rover, _ = _hit(model, impact)
+    assert 0.0 < rover.last_instant_stress < model.config.homeostat.s_crit
 
 
 def test_hits_land_while_charging_and_digging():
@@ -230,14 +269,14 @@ def test_hits_land_while_charging_and_digging():
     model = meteor_model(meteor, rover_at=(4, 4))
     rover = model.rovers()[0]
     rover.battery = 20.0  # below solar_charge_start on safe ground
-    _, lost = _hit(model, (4, 4))
+    _, lost = _hit(model, (4, 5))
     assert rover.charging_steps == 1
     assert lost == pytest.approx(35.0, abs=1e-9)
 
     model = meteor_model(meteor, rover_at=(4, 4))
     rover = model.rovers()[0]
     rover.is_digging = True
-    _, lost = _hit(model, (4, 4))
+    _, lost = _hit(model, (4, 5))
     assert rover.dig_steps == 1
     assert lost == pytest.approx(35.0, abs=1e-9)
 

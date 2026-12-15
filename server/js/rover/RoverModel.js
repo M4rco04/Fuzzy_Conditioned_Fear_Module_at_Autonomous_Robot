@@ -69,6 +69,7 @@ export class RoverModel {
    */
   constructor(id, options = {}) {
     this.id = id;
+    this.castShadow = options.castShadow ?? true;
     this.group = new THREE.Group();
     this.group.userData.roverId = id;
     this.bodyPivot = new THREE.Group();
@@ -96,6 +97,8 @@ export class RoverModel {
     this.group.traverse((object) => {
       if (object.isMesh) {
         object.userData.roverId = id;
+        object.castShadow = this.castShadow;
+        object.receiveShadow = false;
       }
     });
     this.setTelemetry({ battery: 100, stress: 0, mission_status: "active" });
@@ -376,9 +379,15 @@ export class RoverModel {
     this.group.add(this.scanRing);
   }
 
-  place({ x, y, z, headingRad }) {
+  place({ x, y, z, headingRad, surfaceNormal }) {
     this.group.position.set(x, y, z);
     this.group.rotation.y = headingRad;
+    if (surfaceNormal) {
+      const targetPitch = Math.max(-0.55, Math.min(0.55, Math.asin(surfaceNormal.x)));
+      const targetRoll = Math.max(-0.55, Math.min(0.55, Math.asin(surfaceNormal.z)));
+      this.bodyPivot.rotation.x = THREE.MathUtils.lerp(this.bodyPivot.rotation.x, targetPitch, 0.18);
+      this.bodyPivot.rotation.z = THREE.MathUtils.lerp(this.bodyPivot.rotation.z, targetRoll, 0.18);
+    }
   }
 
   setTelemetry({ battery = 100, stress = 0, mission_status = "active" } = {}) {

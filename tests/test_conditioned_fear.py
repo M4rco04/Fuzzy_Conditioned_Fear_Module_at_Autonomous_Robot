@@ -235,8 +235,9 @@ def test_one_hit_imprints_the_sign_in_one_act():
     rover = model.rovers()[0]
     run(model, 8)  # warning 5-7, shower starts at 8
     assert model.environment.phase == "shower"
-    model.environment.force_impact((4, 4))
+    model.environment.force_impact((4, 5))  # next to the rover: it survives
     run(model, 6)
+    assert not rover.is_destroyed
     one_act = [t for t in rover.cue_trials if t["type"] == "one_act"]
     assert len(one_act) == 1
     assert one_act[0]["V_after"] >= model.config.homeostat.acute_min_intensity
@@ -336,10 +337,10 @@ def test_swarm_shares_the_association_by_radio():
 def test_alarms_under_a_calm_sky_never_condition_the_sky():
     model = cue_model(meteor=MeteorConfig(enabled=True, trigger="manual"), rover_at=(4, 4))
     rover = model.rovers()[0]
-    for _ in range(5):
-        model.environment.force_impact((4, 4))  # alarm, sky as usual
+    for _ in range(2):
+        model.environment.force_impact((4, 5))  # alarm, sky as usual
         model.step()
-    assert rover.critical_events >= 1
+    assert rover.critical_events == 2 and not rover.is_destroyed
     assert rover.cue_memory == {}
     assert rover.cue_trials == []
 
@@ -351,9 +352,10 @@ def test_a_lasting_alarm_imprints_the_sign_once():
     model.environment.trigger_warning_only()
     model.step()
     assert rover.sky_changed
-    for _ in range(4):  # several alarms while the sign is up
-        model.environment.force_impact((4, 4))
+    for _ in range(2):  # two alarms in a row while the sign is up
+        model.environment.force_impact((4, 5))
         model.step()
+    assert rover.critical_events == 2 and not rover.is_destroyed
     one_act = [t for t in rover.cue_trials if t["type"] == "one_act"]
     assert len(one_act) == 1
     assert rover.cue_association() >= model.config.homeostat.reimprint_below

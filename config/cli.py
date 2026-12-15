@@ -39,7 +39,8 @@ def add_event_arguments(parser: argparse.ArgumentParser) -> None:
         "--meteors",
         action=argparse.BooleanOptionalAction,
         default=None,
-        help="Meteor showers preceded by a warning sign in the sky (default off).",
+        help="Meteor showers preceded by a warning sign in the sky (default off; "
+        "the viewer still starts one on the button, unless --no-meteors).",
     )
     group.add_argument(
         "--meteor-trigger",

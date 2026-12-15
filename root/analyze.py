@@ -61,8 +61,13 @@ def _map_text(args: argparse.Namespace) -> str:
 
     cell = args.cell_m if args.cell_m is not None else DEFAULT_CELL_M[args.map_source]
     size = f"{getattr(args, 'width', 50)}×{getattr(args, 'height', 50)} hex cells of {cell:g} m"
-    return (f"terrain: **{REAL_MAPS[args.map_source].title}**, a window of {size} "
-            "per seed (the seed picks the part of the map)")
+    if args.map_source == "procedural":
+        title = "Procedural terrain"
+        seed_text = "the seed controls the generated terrain"
+    else:
+        title = REAL_MAPS[args.map_source].title
+        seed_text = "the seed picks the part of the map"
+    return f"terrain: **{title}**, a window of {size} per seed ({seed_text})"
 
 
 def _run_one(task: tuple[SimulationConfig, str, str, int, str, int]) -> dict[str, Any]:
@@ -78,8 +83,10 @@ def _run_one(task: tuple[SimulationConfig, str, str, int, str, int]) -> dict[str
     )
     curve: list[tuple[int, float, float, float]] = []
     meteors = bool(model.config.meteor.enabled)
-    # Mean association with the sky sign and summed exposure to showers after
-    # each step (meteor studies).
+    # Mean association with the sky sign of the rovers still operational (NaN
+    # when none is: a destroyed rover keeps its last value and would hide the
+    # extinction) and summed exposure to showers after each step (meteor
+    # studies).
     cue_curve: list[float] = []
     exposure_curve: list[int] = []
     # Cumulative per-step sums over the rovers (for measures per sky event
@@ -91,10 +98,11 @@ def _run_one(task: tuple[SimulationConfig, str, str, int, str, int]) -> dict[str
         model.step()
         if meteors:
             rovers_now = model.rovers()
+            acting = [r for r in rovers_now if _operational(r)]
             cue_curve.append(
-                sum(r.cue_association() for r in rovers_now) / len(rovers_now)
-                if rovers_now
-                else 0.0
+                sum(r.cue_association() for r in acting) / len(acting)
+                if acting
+                else float("nan")
             )
             exposure_curve.append(sum(r.exposed_shower_steps for r in rovers_now))
             shower_damage_curve.append(
@@ -159,6 +167,8 @@ def _run_one(task: tuple[SimulationConfig, str, str, int, str, int]) -> dict[str
             meteor_showers=int(metrics["meteor_showers"]),
             meteor_false_alarms=int(metrics["meteor_false_alarms"]),
             meteor_hits=int(metrics["meteor_hits"]),
+            central_meteor_hits=int(metrics["central_meteor_hits"]),
+            lost_to_meteors=int(metrics["lost_to_meteors"]),
             meteor_damage=float(metrics["meteor_damage"]),
             damage_during_shower=float(metrics["damage_during_shower"]),
             exposed_shower_steps=int(metrics["exposed_shower_steps"]),
@@ -607,8 +617,21 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-steps", type=int, default=500, help="Step limit per simulation.")
     parser.add_argument("--map", dest="map_source", default=SimulationConfig().map_source,
                         choices=MAP_SOURCES,
-                        help="Terrain: mars (Jezero crater) or atacama (Atacama Desert). "
-                        "The seed picks the part of the map.")
+                        help="Terrain: mars (Jezero crater), atacama (Atacama Desert), "
+                        "or procedural. The seed picks a real-map window or generates "
+                        "procedural terrain.")
+    parser.add_argument(
+        "--gorges",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Enable procedural gorge and canyon generation.",
+    )
+    parser.add_argument(
+        "--gorge-extent",
+        choices=("full", "partial"),
+        default="full",
+        help="Procedural gorge extent: full trunk or partial trunk.",
+    )
     parser.add_argument("--cell-m", type=float, default=None,
                         help="Size of one hex cell in metres (default: 50 mars, 20 atacama).")
     parser.add_argument("--waypoints", type=int, default=defaults.goal_waypoints,
@@ -654,6 +677,8 @@ def main(argv: list[str] | None = None) -> int:
         cell_m=args.cell_m,
         traction_model=args.traction,
         real_map_relief=args.relief,
+        procedural_gorges_enabled=args.gorges,
+        procedural_gorge_extent=args.gorge_extent,
     )
     if not args.traction:
         # Previous physics: flat sand, full charging next to dust, and the

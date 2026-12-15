@@ -22,7 +22,7 @@ What is taken from the paper:
 * Section 1 - skid steering "tends to be energy inefficient" and "the tires
   tend to wear out faster".
 
-What is *not* in the paper (assumptions, see README "Terrain"):
+What is *not* in the paper (assumptions, see README "Traction and energy"):
 
 * The patch length l is not given; we use the wheel width b = 0.05 m.
 * The experiments were on a tiled lab floor. We use its coefficients for

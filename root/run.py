@@ -14,7 +14,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from config.cli import add_event_arguments, event_config_overrides
-from config.config import MAP_SOURCES, SimulationConfig
+from config.config import MAP_SOURCES, NAVIGATION_MODES, SimulationConfig
 from src.simulation.session import SimulationSession, snapshot_to_dict
 
 
@@ -35,7 +35,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--rovers", type=int, default=3)
     parser.add_argument(
         "--navigation-mode",
-        choices=("scaffold", "online", "emotional", "fuzzy", "swarm_emotional"),
+        choices=NAVIGATION_MODES,
         default="scaffold",
     )
     parser.add_argument(
@@ -46,12 +46,25 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-steps", type=int, default=None)
     parser.add_argument("--map", dest="map_source", default=None,
                         choices=MAP_SOURCES,
-                        help="Terrain: mars (Jezero crater) or atacama (Atacama Desert). "
-                        "The seed picks the part of the map.")
+                        help="Terrain: mars (Jezero crater), atacama (Atacama Desert), "
+                        "or procedural. The seed picks a real-map window or generates "
+                        "procedural terrain.")
     parser.add_argument("--cell-m", type=float, default=None,
                         help="Size of one hex cell in metres (default: 50 mars, 20 atacama).")
     parser.add_argument("--output", type=Path, default=None)
     add_event_arguments(parser)
+    parser.add_argument(
+        "--gorges",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Enable procedural gorge and canyon generation (needs --map procedural).",
+    )
+    parser.add_argument(
+        "--gorge-extent",
+        choices=("full", "partial"),
+        default=None,
+        help="Procedural gorge extent: full trunk (default) or partial trunk.",
+    )
     return parser
 
 
@@ -74,6 +87,10 @@ def main(argv: list[str] | None = None) -> int:
         targets=None if args.mission_mode == "exploration" else config.targets,
         map_source=args.map_source or config.map_source,
         cell_m=args.cell_m if args.cell_m is not None else config.cell_m,
+        procedural_gorges_enabled=(
+            args.gorges if args.gorges is not None else config.procedural_gorges_enabled
+        ),
+        procedural_gorge_extent=args.gorge_extent or config.procedural_gorge_extent,
     )
     # Flags given on the command line override the --config file; the rest
     # of its meteor / conditioning settings is kept.

@@ -181,6 +181,23 @@ def test_the_rover_shelters_while_meteors_fall():
     assert shelter_events(model, rover, 7, 9)
 
 
+def test_without_a_shelter_in_reach_the_rover_drives_on():
+    """Waiting in the open protects from nothing: with no shelter known
+    within reach the rover goes on with its mission (and looks for one)."""
+
+    model = world(showers=(4,), conditioned=False, boulders={}, duration_steps=8)
+    rover = place(model)
+    run(model, 8)  # warning at steps 4-6, meteors from step 7
+    assert model.environment.shower_active and rover.sees_shower
+    before = len(rover.path)
+    run(model, 5)
+    assert model.environment.shower_active
+    assert rover.shelter_state == "no_shelter"
+    assert len(rover.path) > before
+    assert rover.shelter_steps == 0
+    assert not shelter_events(model, rover, 0, model.step_count)
+
+
 def test_online_ignores_the_sign():
     model = world("online", false_alarms=(4,), showers=(20,))
     rover = place(model, mode="online")
@@ -189,13 +206,63 @@ def test_online_ignores_the_sign():
     assert rover.cue_association() == 0.0
 
 
-def test_fuzzy_shelters_at_every_sign_and_never_learns():
-    alarms = tuple(4 + 12 * k for k in range(11))
-    model = world("fuzzy", false_alarms=alarms, cooldown_steps=4)
+def test_fuzzy_knows_nothing_of_the_sign_and_never_learns():
+    """The expert rules value the terrain; what the sky sign means they do
+    not say. The fuzzy rover shelters only while meteors fall (the innate
+    response), never on the sign alone, and learns nothing."""
+
+    alarms = tuple(4 + 12 * k for k in range(5))
+    model = world("fuzzy", false_alarms=alarms, showers=(70,), cooldown_steps=4)
     rover = place(model, mode="fuzzy")
-    run(model, alarms[-1] + 4)
-    for start in alarms:
-        assert shelter_events(model, rover, start, start + 2), start
+    assert rover.strategy.sky_response(rover) == "innate"
+    run(model, 66)
+    assert model.environment.false_alarms == len(alarms)
+    assert not shelter_events(model, rover, 0, 66)
+    run(model, 9)  # warning 70-72, shower 73-75
+    assert not shelter_events(model, rover, 70, 72)
+    assert shelter_events(model, rover, 73, 75)
     assert rover.cue_association() == 0.0
     assert rover.cue_trials == []
-    assert model.environment.false_alarms >= 10
+
+
+def test_hybrid_without_meteors_drives_exactly_like_fuzzy():
+    """The hybrid rover is the fuzzy rover plus a learnt sky response: with
+    no sky events it takes the same route, step for step."""
+
+    from config.config import SimulationConfig
+    from src.model.model import MarsSimulation
+
+    for mission in ("exploration", "goal_navigation"):
+        for seed in (1, 2):
+            routes = []
+            for mode in ("fuzzy", "hybrid"):
+                model = MarsSimulation(config=SimulationConfig(
+                    width=30, height=30, max_steps=150, exploration_budget=150, seed=seed,
+                    num_rovers=1, navigation_mode=mode, mission_mode=mission,
+                ))
+                assert not model.config.meteor.enabled
+                while model.running:
+                    model.step()
+                routes.append([(list(r.path), r.battery, r.hull_condition) for r in model.rovers()])
+            assert routes[0] == routes[1], (mission, seed)
+
+
+def test_hybrid_learns_the_sign_and_forgets_it():
+    """Terrain by the fuzzy rules, the sky by conditioning: two showers teach
+    the sign, a sign without a shower weakens it again."""
+
+    model = world("hybrid", showers=(4, 20), false_alarms=(36, 52))
+    rover = place(model, mode="hybrid")
+    assert rover.sky_fear_enabled and not rover.terrain_fear_enabled
+    run(model, 35)  # showers at 7-9 and 23-25, after their warnings
+    assert rover.paired_trials == 2
+    assert rover.cue_association() >= 0.5
+    run(model, 4)  # the sign alone at 36-38 now sends it to shelter
+    assert shelter_events(model, rover, 36, 38)
+    run(model, 11)  # the time of a shower passes without one
+    assert rover.unpaired_trials == 1
+    assert rover.cue_association() < 0.5
+    run(model, 10)
+    assert not shelter_events(model, rover, 52, 54)
+    assert rover.unpaired_trials == 2
+    assert len(rover.anxiety_memory) == 0 and rover.fear_events_own == 0

@@ -24,6 +24,7 @@ PALETTE = {
     "emotional": "#f2a65a",
     "fuzzy": "#b594e6",
     "swarm_emotional": "#72e0b0",
+    "hybrid": "#e07a9f",
     "scaffold": "#b8c0cc",
 }
 

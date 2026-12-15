@@ -30,7 +30,7 @@ batch-run = "root.batch_run:main"
 analyze = "root.analyze:main"
 # `uv run study` -> controls, ablations, sensitivity and noise on held-out maps
 study = "root.study:main"
-# `uv run show_map` -> terrain-only Matplotlib preview
+# `uv run show_map` -> local 3D terrain viewer plus Matplotlib preview
 show_map = "show_map:visualize_map"
 # `uv run validate` -> validation of the real maps, traction and terrain model
 validate = "root.validate:main"
