@@ -873,8 +873,9 @@ sign and shelters only while meteors fall, and `online` never reacts.
 Why a shelter and not a retreat as in [2.1](#21-conditioned-anxiety): the papers reverse until the circumstances are no
 longer similar, which works for a dangerous place. Meteors fall anywhere in a zone of radius 8, and in the 3 steps of
 the warning a rover gets at most 3 cells away. Cover is what helps: a shelter takes 80% of the damage. Driving on
-instead of waiting when no shelter is in reach was tested on maps 100–249 with 2 and 3 meteorites per step: 46.7% of the
-rovers survived against 38.2% (paired, p < 0.0001); a search radius of 8 or 10 moves instead of 6 changed nothing.
+instead of waiting when no shelter is in reach was tested on maps 100–249 with 2 and 3 meteorites per step, still with
+the earlier shelter rule: 46.7% of the rovers survived against 38.2% (paired, p < 0.0001); a search radius of 8 or 10
+moves instead of 6 changed nothing.
 
 ### 7.6 Swarm
 
@@ -1049,9 +1050,9 @@ The results support this division. On the terrain the rules are far better than 
 a steep slope can end the mission (94–97% of fuzzy rovers survive exploration, 37–47% of anxious ones). Rules cannot
 cover a hazard nobody thought of, which is the argument of Bielecki & Bielecki (2025) for conditioning; and a learned
 fear can be unlearned when the sign stops predicting anything, while a fixed rule would keep reacting. In meteor
-showers, with the same fuzzy rules for the terrain, the learnt reaction to the sign kept 7–9 percentage points more
+showers, with the same fuzzy rules for the terrain, the learnt reaction to the sign keeps 4–6.5 percentage points more
 rovers alive than the innate reaction alone, which is all the `fuzzy` rover has
-([9.3](#93-meteor-showers-and-conditioned-fear), computed under the earlier rules).
+([9.3](#93-meteor-showers-and-conditioned-fear)).
 
 Reactions, in this order: an event in the sky (meteors within reach or a learnt sign) → charging → retreat from
 dangerous terrain → the mission. So far the sky holds the only unexpected hazard of the simulation; the dust storm with
@@ -1155,9 +1156,8 @@ on the held-out seeds of `study`. Parameters: `-n` (100), `--base-seed` (0), `--
 The results of this chapter were computed on 15 December 2026 with the present code and use the real maps, the terrain
 physics of chapter 6 and the default parameters of chapters 7 and 8. Survival and route completion are per rover,
 brackets are 95% confidence intervals and p-values are paired (the same maps for every variant). A goal run ends when
-every rover has reached all 3 route points. 9.1 and 9.2 run without meteor showers, 9.3 with them and under earlier
-rules of the meteor model (see there). The full reports are written to `results/`, which is not in git; run the
-commands of [8.7](#87-comparing-strategies) to get them.
+every rover has reached all 3 route points. 9.1 and 9.2 run without meteor showers, 9.3 with them. The full reports are
+written to `results/`, which is not in git; run the commands of [8.7](#87-comparing-strategies) to get them.
 
 **Parameter choice.** A grid search on seeds 0–99 (`S_crit` ∈ {30, 40, 50}, `fear_weight` ∈ {20, 30, 50}, `alpha_safe` ∈
 {18, 20, 22}) found no combination better than the noise of 100 maps. `S_crit` was later raised from 40 to 55 and
@@ -1259,14 +1259,6 @@ For comparison, the papers report survival of 42% → 73% (2017) and 33% → 77%
 
 ### 9.3 Meteor showers and conditioned fear
 
-**Earlier rules.** These runs were made under three rules that have changed since. Safe regolith next to a steep slope
-also counted as a shelter (now only large boulders give cover), the fragments of a meteorite reached 2 cells (now 3,
-[6.10](#610-meteor-showers)), and the `fuzzy` rover sheltered at every sky sign by a fixed rule (now its rules know
-nothing of the sign, so it reacts like the innate response, [8.6](#86-known-and-unexpected-hazards)). On seeds
-1000–1009 the new shelter rule leaves 89% of the shelter cells on Mars, 71% in the Atacama and 49% on procedural maps
-with gorges. The numbers below, the fixed-rule rows included, are from the earlier rules until the studies are run
-again.
-
 #### Conditioning study
 
 `uv run study --parts conditioning -n 60` on each map, seeds 1000–1059, run on 15 December 2026. Exploration with four
@@ -1276,57 +1268,63 @@ are steps out of shelter with meteors within reach, per shower a rover faced whi
 
 | Condition | Mars: survival | Mars: exposed, sign learnt | Mars: exposed, after extinction | Mars: shelter steps per false alarm | Atacama: survival | Atacama: exposed, sign learnt | Atacama: exposed, after extinction | Atacama: shelter steps per false alarm |
 |---|---|---:|---:|---:|---|---:|---:|---:|
-| Plain ×1 | 0% | 6.95 | – | 0 | 2% | 6.94 | 7.00 | 0 |
-| Fuzzy rules ×1 | 93% | 0.99 | 0.88 | 2.43 | 82% | 1.94 | 2.03 | 2.36 |
-| Anxiety ×1, innate response only | 15% | 2.18 | 1.78 | 0 | 27% | 2.97 | 3.08 | 0 |
-| Anxiety ×1 + conditioning | 25% | 1.51 | 2.87 | 1.58 | 22% | 1.56 | 2.00 | 1.44 |
-| Swarm ×3 + conditioning | 50% | 1.46 | 1.62 | 1.16 | 54% | 1.51 | 0.90 | 0.98 |
+| Plain ×1 | 0% | 7.24 | – | 0 | 0% | 7.48 | – | 0 |
+| Fuzzy rules ×1 | 73% | 2.25 | 2.00 | 0 | 58% | 3.97 | 4.64 | 0 |
+| Anxiety ×1, innate response only | 8% | 2.61 | 0.67 | 0 | 18% | 3.63 | 5.00 | 0 |
+| Anxiety ×1 + conditioning | 18% | 1.92 | 2.90 | 1.67 | 17% | 3.03 | 5.00 | 1.31 |
+| Swarm ×3 + conditioning | 43% | 1.72 | 2.18 | 1.06 | 39% | 2.81 | 3.47 | 0.67 |
 
 - **The sign is learnt and unlearnt:** among the conditioned rovers still operational, the mean association V rises to
-  about 0.8 after four showers and falls to about 0.2 after five false alarms (0.83 → 0.21 on Mars, 0.79 → 0.24 in the
-  Atacama). A destroyed rover keeps its last V, so it is left out of this mean.
-- **A learnt sign protects:** with the sign learnt, the conditioned rover is out of shelter for 1.51 steps per shower
-  instead of 2.18 on Mars (paired −0.57, p = 0.020 after Holm) and 1.56 instead of 2.97 in the Atacama (−1.40,
-  p < 0.001). After extinction the advantage is gone (n.s.), as expected.
-- **It costs less than a fixed rule:** per false alarm the conditioned rover spends 1.4–1.6 steps in shelter, the fuzzy
-  rover, which shelters at every sign, 2.4 (p < 0.001 on both maps). In return the fuzzy rover is less exposed on Mars
-  (0.76 vs 1.54 steps per shower, p = 0.020); in the Atacama the difference is not significant.
-- **Survival is low, mostly because of the terrain:** a meteorite can now destroy a rover, yet of the anxious rovers
-  lost only 20–38% fell to meteorites, the others to the terrain, which they learn from accidents. The fuzzy rover is
-  lost rarely, and then mostly to meteorites (3 of 4 on Mars, 9 of 11 in the Atacama). 60 maps are too few to compare
-  the survival of the conditioned rover with the innate response; the study below does it on 200 maps, with the same
-  terrain rules for every reaction.
+  0.85 on Mars and 0.76 in the Atacama after four showers and falls to 0.26 and 0.31 after five false alarms; the last
+  shower raises it again (0.57 and 0.46 at step 500, with 10–11 rovers left). A destroyed rover keeps its last V, so it
+  is left out of this mean.
+- **A learnt sign protects:** with the sign learnt, the conditioned rover is out of shelter for 1.92 steps per shower
+  instead of 2.61 on Mars (paired −0.69, p = 0.011 after Holm). In the Atacama, which has fewer shelters, the
+  difference is smaller and not significant (3.03 instead of 3.53, p = 0.12 after Holm). Too few rovers reach the last
+  shower (3–10 per anxious condition) to test what the extinction changes.
+- **Its price is the false alarms:** per false alarm the conditioned rover spends 1.3–1.7 steps in shelter, the fuzzy
+  rover, whose rules know nothing of the sign, none (p < 0.001 on Mars, p = 0.012 in the Atacama, after Holm). With
+  the sign learnt the fuzzy rover is not significantly more exposed than the conditioned one on either map.
+- **Survival depends mostly on the terrain, the losses of the fuzzy rover on the sky:** of the anxious rovers lost,
+  22–29% fell to meteorites on Mars and 44–51% in the Atacama, the others to the terrain, which they learn from
+  accidents. The fuzzy rover survives most often (73% and 58%), and what it loses, it loses almost only to meteorites
+  (14 of 16 on Mars, 23 of 25 in the Atacama). 60 maps are too few to compare the survival of the conditioned rover
+  with the innate response; the study below does it on 200 maps, with the same terrain rules for every reaction.
 
 #### Survival against the number of meteorites
 
-`uv run study --parts meteors -n 200` on each map, seeds 1000–1199, run on 15 December 2026: 9,600 simulations per map.
+`uv run study --parts meteors -n 200` on each map, seeds 1000–1199, run on 15 December 2026: 7,200 simulations per map.
 One rover explores with 1, 2, 3, 4, 6 or 8 meteorites per shower step (8 to 64 per shower), each shower around it and
 announced by the sign. Two protocols: the one above (5 showers and 5 false alarms) and 10 showers without false alarms.
-All four conditions judge the terrain by the same fuzzy rules and differ only in the reaction to the sky: none, the
-innate response (shelter while meteors fall within reach), conditioned fear (`hybrid`: also on the learnt sign) and the
-fixed rule of `fuzzy` (shelter at every sign).
+All three conditions judge the terrain by the same fuzzy rules and differ only in the reaction to the sky: none, the
+innate response (shelter while meteors fall within reach; the `fuzzy` rover reacts so, since its rules know nothing of
+the sign) and conditioned fear (`hybrid`: also on the learnt sign).
 
 Survival at the default 2 meteorites per step, and averaged over all six densities (Mars / Atacama):
 
 | Reaction to the sky | 5 showers + 5 false alarms, 2 per step | 10 showers, 2 per step | 5 + 5, mean of 1–8 | 10 showers, mean of 1–8 |
 |---|---|---|---|---|
-| None | 61.0% / 49.5% | 28.0% / 25.0% | 34.2% / 30.3% | 21.5% / 19.6% |
-| Innate response only | 73.0% / 71.5% | 38.5% / 44.5% | 50.3% / 47.1% | 30.8% / 31.2% |
-| Conditioned fear (`hybrid`) | 83.0% / 80.0% | 60.5% / 62.0% | 58.2% / 54.8% | 39.5% / 38.5% |
-| Fixed rule (`fuzzy`) | **88.5%** / **84.5%** | **62.0%** / **62.5%** | **64.8%** / **62.7%** | **42.3%** / **41.2%** |
+| None | 49.5% / 40.0% | 24.5% / 20.5% | 28.8% / 24.9% | 19.9% / 14.4% |
+| Innate response only (as `fuzzy`) | 71.0% / 55.5% | 41.0% / 26.0% | 45.0% / 34.1% | 28.3% / 20.9% |
+| Conditioned fear (`hybrid`) | **75.0%** / **62.0%** | **52.0%** / **35.0%** | **51.5%** / **39.4%** | **34.2%** / **24.7%** |
 
 - **Every reaction helps, and conditioned fear more than the innate one.** Averaged over the densities (Wilcoxon over
-  the maps, Holm within each protocol), the innate response adds 9–17 percentage points to no reaction, and conditioned
-  fear another 8 (5 + 5) and 7–9 (10 showers), all p < 0.001. Under falling meteors the conditioned rover is out of
-  shelter for 1.7–2.1 steps per shower, against 2.2–2.5 with the innate response and 6.6–6.9 with none.
-- **With showers only, conditioned fear matches the fixed rule** (+3 points for the rule, not significant on either
-  map). After the false alarms the rule wins by 7–8 points (p < 0.001): the signs alone extinguish the fear before the
-  last shower, and a rule does not unlearn.
-- **The price of the rule:** at each false alarm the fixed rule spends 2.3–2.6 steps in shelter, the conditioned rover
-  1.2–1.8.
+  the maps, Holm within each protocol), the innate response adds 6.5–16 percentage points to no reaction, and
+  conditioned fear another 5.3–6.5 (5 + 5) and 3.8–5.8 (10 showers), all p ≤ 0.014. At a single density 200 maps are
+  mostly too few to show the difference between conditioned fear and the innate response (McNemar: significant in 2
+  of the 24 cases); it shows across the densities.
+- **Anticipation shortens the exposure:** at 2 meteorites per step the conditioned rover is out of shelter for 2.0–2.2
+  steps per shower on Mars and 3.5–3.6 in the Atacama, against 2.7–2.8 and 4.1 with the innate response and 6.8–7.2
+  with none.
+- **Its price is the false alarms:** at 2 per step the conditioned rover spends 1.3 steps in shelter per false alarm on
+  Mars and 1.1 in the Atacama; the innate response, and so the `fuzzy` rover, none.
+- **Fewer shelters, smaller gain:** the Atacama has fewer shelters (117 cells per map against 193 on Mars, seeds
+  1000–1009), and both the survival and the gain of conditioned fear are lower there.
 - **Denser showers do not separate the reactions better:** at 6–8 meteorites per step every reaction loses most rovers
-  (at most 44% survive). The largest gap between conditioned fear and the innate response is at 2 per step with 10
-  showers (+22 points on Mars, +17.5 in the Atacama), so 2 stays the default (`MeteorConfig.intensity`).
+  (at most 25% survive). With 10 showers the gap between conditioned fear and the innate response is largest at 2 per
+  step (+11 points on Mars, +9 in the Atacama), so 2 stays the default (`MeteorConfig.intensity`).
+- **Against the earlier rules** (shelters also by steep slopes, fragments up to 2 cells), survival is lower for every
+  reaction, and the gain of conditioned fear over the innate response shrank from 7–9 to 4–6.5 points.
 
 ### 9.4 Output files
 

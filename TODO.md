@@ -84,9 +84,11 @@ Tryb `hybrid` ocenia teren tak jak `fuzzy`, a na znak na niebie reaguje tak jak 
 - [x] **Ustalić pierwszeństwo.** Kolejność: zdarzenie na niebie (deszcz w zasięgu albo wyuczony znak), potem ładowanie,
   odwrót z groźnego terenu i dalsza jazda. Droga do schronienia omija pola, z których łazik by się wycofał. Gdy żadne
   znane schronienie nie leży w zasięgu 6 ruchów, łazik jedzie dalej z zadaniem, bo stanie w polu przed niczym nie
-  chroni. Na mapach 100–249 jazda dalej dała 46,7% przeżyć, a czekanie w miejscu 38,2% (p < 0,0001).
-- [x] **Punkt odniesienia `fuzzy` bez reguły o znaku.** To warunek *No sky response* w `study --parts meteors`: tryb
-  `hybrid` bez reakcji na niebo.
+  chroni. Na mapach 100–249 jazda dalej dała 46,7% przeżyć, a czekanie w miejscu 38,2% (p < 0,0001; jeszcze przy
+  dawnej regule schronienia).
+- [x] **Punkt odniesienia `fuzzy` bez reguły o znaku.** Dziś to sam tryb `fuzzy`: jego reguły nie znają znaku, a chowa
+  się dopiero, gdy meteoryty spadają. W `study --parts meteors` odpowiada mu warunek *Innate response only* (tryb
+  `hybrid` bez warunkowania), a *No sky response* to łazik bez żadnej reakcji na niebo.
 - [x] **Testy:** bez meteorytów `hybrid` jedzie dokładnie tak jak `fuzzy`, uczy się znaku i go zapomina
   (`tests/test_conditioned_fear_behavior.py`), a badanie liczy się poprawnie (`tests/test_study_conditioning.py`).
   Wzorzec regresji (`tests/test_regression_baseline.py`) zapisano na nowo, bo zmiana ładowania dotyczy wszystkich
@@ -143,36 +145,37 @@ sygnał i przestaje, gdy sygnał niczego już nie zapowiada.
 
 ### Wyniki: przeżycie przy rosnącej liczbie meteorytów
 
-`uv run study --parts meteors -n 200` na mapach odłożonych (ziarna 1000–1199), 9600 symulacji na mapę, 15 grudnia
+`uv run study --parts meteors -n 200` na mapach odłożonych (ziarna 1000–1199), 7200 symulacji na mapę, 15 grudnia
 2026. Jeden łazik w eksploracji; teren oceniają wszędzie te same reguły fuzzy, a łaziki różnią się tylko reakcją na
-niebo. Liczone jeszcze przy dawnych regułach: schronieniem było też pole przy stromym zboczu, odłamki sięgały 2 pól,
-a łazik `fuzzy` chował się przy każdym znaku według stałej reguły (dziś jej nie ma; reaguje jak „tylko wrodzona”).
-Przeżycie przy domyślnych 2 meteorytach na krok (16 na deszcz), Mars / Atakama:
+niebo. Przeżycie przy domyślnych 2 meteorytach na krok (16 na deszcz), Mars / Atakama:
 
 | Reakcja na niebo | 5 deszczy + 5 fałszywych alarmów | 10 deszczy |
 |---|---|---|
-| Brak | 61,0% / 49,5% | 28,0% / 25,0% |
-| Tylko wrodzona (schronienie, gdy meteoryty już spadają) | 73,0% / 71,5% | 38,5% / 44,5% |
-| Lęk warunkowy (tryb `hybrid`) | 83,0% / 80,0% | 60,5% / 62,0% |
-| Stała reguła (`fuzzy`, schronienie przy każdym znaku) | 88,5% / 84,5% | 62,0% / 62,5% |
+| Brak | 49,5% / 40,0% | 24,5% / 20,5% |
+| Tylko wrodzona (schronienie, gdy meteoryty już spadają; tak reaguje `fuzzy`) | 71,0% / 55,5% | 41,0% / 26,0% |
+| Lęk warunkowy (tryb `hybrid`) | 75,0% / 62,0% | 52,0% / 35,0% |
 
 Średnio po wszystkich gęstościach (1–8 meteorytów na krok; test Wilcoxona po mapach, poprawka Holma):
 
-- lęk warunkowy przeżywa częściej niż sama reakcja wrodzona: o 8 punktów procentowych przy 5 deszczach i 5 fałszywych
-  alarmach na obu mapach, o 9 (Mars) i 7 (Atakama) przy 10 deszczach, wszędzie p < 0,001;
-- przy samych deszczach dorównuje stałej regule (reguła +3 punkty, różnica nieistotna). Po fałszywych alarmach reguła
-  wygrywa o 7–8 punktów (p < 0,001), bo alarmy wygaszają lęk przed ostatnim deszczem;
-- za to przy fałszywym alarmie łazik z lękiem spędza w schronieniu 1,2–1,8 kroku, a reguła 2,3–2,6;
-- przy 6–8 meteorytach na krok każda reakcja traci większość łazików (przeżycie najwyżej 44%), więc gęstszy deszcz nie
-  rozróżnia reakcji lepiej. Lęk warunkowy najbardziej różni się od reakcji wrodzonej przy 2 meteorytach na krok (10
-  deszczy: +22 punkty na Marsie, +17,5 w Atakamie), dlatego to zostaje domyślną gęstością.
+- lęk warunkowy przeżywa częściej niż sama reakcja wrodzona: o 6,5 (Mars) i 5,3 (Atakama) punktu procentowego przy
+  5 deszczach i 5 fałszywych alarmach, o 5,8 i 3,8 przy 10 deszczach, wszędzie p ≤ 0,014. Przy pojedynczej gęstości 200
+  map zwykle nie wystarcza, żeby różnicę wykazać (istotna w 2 z 24 przypadków);
+- ceną są fałszywe alarmy: przy 2 meteorytach na krok łazik z lękiem spędza w schronieniu 1,3 (Mars) i 1,1 (Atakama)
+  kroku na alarm, a bez wyuczonego znaku, także `fuzzy`, wcale;
+- na Atakamie schronień jest mniej (117 pól na mapę wobec 193 na Marsie), więc i przeżycie, i zysk z lęku są tam
+  mniejsze;
+- przy 6–8 meteorytach na krok każda reakcja traci większość łazików (przeżycie najwyżej 25%), więc gęstszy deszcz nie
+  rozróżnia reakcji lepiej. Przy 10 deszczach lęk warunkowy najbardziej różni się od reakcji wrodzonej przy 2
+  meteorytach na krok (+11 punktów na Marsie, +9 na Atakamie), dlatego to zostaje domyślną gęstością;
+- w porównaniu z dawnymi regułami (schronienia także przy stromych zboczach, odłamki do 2 pól) przeżycie spadło przy
+  każdej reakcji, a przewaga lęku warunkowego nad reakcją wrodzoną zmalała z 7–9 do 4–6,5 punktu.
 
 **Tezy do sprawdzenia:**
 
 1. na znanym terenie tryb łączony przeżywa nie rzadziej niż `fuzzy` i częściej niż `emotional` (bez zdarzeń na niebie
    jedzie dokładnie jak `fuzzy`);
 2. przy niespodziewanych zagrożeniach traci mniej niż `fuzzy`, którego reguły nie znają znaku (potwierdzone dla
-   deszczu meteorytów: `fuzzy` reaguje dziś tak jak warunek „tylko wrodzona”);
+   deszczu meteorytów: +4–6,5 punktu wobec reakcji wrodzonej, czyli tego, co ma `fuzzy`);
 3. usunięta: porównywała lęk warunkowy ze stałą regułą o znaku, a `fuzzy` takiej reguły już nie ma.
 
 ## Etap 5. Porządki

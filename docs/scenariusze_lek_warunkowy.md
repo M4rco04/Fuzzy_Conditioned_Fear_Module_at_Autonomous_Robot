@@ -118,28 +118,25 @@ znaku, więc chowa się dopiero wtedy, gdy meteoryty spadają, a `online` nie re
 
 **Dlaczego schronienie, a nie cofanie.** Algorytm z artykułów cofa łazika, aż okoliczności przestaną być podobne do
 wzorca. To działa przy niebezpiecznym miejscu, ale znak jest na niebie i widać go wszędzie. Meteoryty spadają w strefie
-o promieniu 8 pól, a przez 3 kroki ostrzeżenia łazik odjedzie najwyżej o 3 pola. Pomaga osłona, bo schronienie
-przejmuje 80% obrażeń. Wcześniej łazik bez schronienia w zasięgu stawał i czekał do końca deszczu. Jazda dalej
-podniosła przeżycie z 38,2% do 46,7% (mapy 100–249, 2 i 3 meteoryty na krok, test parami, p < 0,0001), a promień
-szukania 8 lub 10 ruchów zamiast 6 nic nie zmienił.
+o promieniu 8 pól, a przez 3 kroki ostrzeżenia łazik odjedzie najwyżej o 3 pola. Pomaga osłona, bo schronienie przejmuje
+80% obrażeń. Wcześniej łazik bez schronienia w zasięgu stawał i czekał do końca deszczu. Jazda dalej podniosła przeżycie
+z 38,2% do 46,7% (mapy 100–249, 2 i 3 meteoryty na krok, jeszcze przy dawnej regule schronienia, test parami, p <
+0,0001), a promień szukania 8 lub 10 ruchów zamiast 6 nic nie zmienił.
 
 **Wyniki.** Badanie `uv run study --parts meteors` (200 odłożonych map na każdym terenie, 15 grudnia 2026): jeden łazik
-w eksploracji, teren oceniają wszędzie te same reguły fuzzy, a łaziki różnią się tylko reakcją na niebo. Badanie
-przeprowadzono jeszcze przy dawnych regułach: schronieniem było też pole przy stromym zboczu, odłamki sięgały 2 pól, a
-łazik `fuzzy` chował się przy każdym znaku według stałej reguły (dziś jej nie ma). Przeżycie przy domyślnych 2
-meteorytach na krok, Mars / Atakama:
+w eksploracji, teren oceniają wszędzie te same reguły fuzzy, a łaziki różnią się tylko reakcją na niebo. Przeżycie przy
+domyślnych 2 meteorytach na krok, Mars / Atakama:
 
 | Reakcja na niebo | 5 deszczy + 5 fałszywych alarmów | 10 deszczy |
 |---|---|---|
-| Brak | 61,0% / 49,5% | 28,0% / 25,0% |
-| Tylko wrodzona (schronienie, gdy meteoryty już spadają) | 73,0% / 71,5% | 38,5% / 44,5% |
-| Lęk warunkowy (tryb `hybrid`) | 83,0% / 80,0% | 60,5% / 62,0% |
-| Stała reguła (`fuzzy`, schronienie przy każdym znaku) | 88,5% / 84,5% | 62,0% / 62,5% |
+| Brak | 49,5% / 40,0% | 24,5% / 20,5% |
+| Tylko wrodzona (schronienie, gdy meteoryty już spadają; tak reaguje `fuzzy`) | 71,0% / 55,5% | 41,0% / 26,0% |
+| Lęk warunkowy (tryb `hybrid`) | 75,0% / 62,0% | 52,0% / 35,0% |
 
-Średnio po gęstościach od 1 do 8 meteorytów na krok lęk warunkowy przeżywa o 7–9 punktów procentowych częściej niż
-sama reakcja wrodzona (p < 0,001 na obu mapach). Przy samych deszczach dorównuje stałej regule, a gdy fałszywe alarmy
-wygaszą lęk przed ostatnim deszczem, reguła wygrywa o 7–8 punktów. Za to przy fałszywym alarmie łazik z lękiem spędza
-w schronieniu 1,2–1,8 kroku, a reguła 2,3–2,6. Pełne tabele: [README](../README.md) (9.3).
+Średnio po gęstościach od 1 do 8 meteorytów na krok lęk warunkowy przeżywa o 4–6,5 punktu procentowego częściej niż sama
+reakcja wrodzona (p ≤ 0,014 po poprawce Holma, na obu mapach). Ceną są fałszywe alarmy: przy każdym łazik z lękiem
+spędza w schronieniu 1,1–1,3 kroku, a łazik bez wyuczonego znaku, także `fuzzy`, wcale. Na Atakamie, gdzie schronień
+jest mniej, zysk z lęku jest mniejszy. Pełne tabele: [README](../README.md) (9.3).
 
 **Animacja w przeglądarce.** Przycisk *Meteor shower* w panelu **HAZARDS · CONDITIONED FEAR** nie odtwarza nagrania,
 tylko wywołuje zdarzenie w symulacji Pythona: znak na niebie, a po 3 krokach deszcz wokół łazika wybranego w panelu
