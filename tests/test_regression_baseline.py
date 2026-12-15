@@ -1,5 +1,6 @@
-"""With the new features disabled (default) the simulation behaves exactly
-as before the meteor / conditioned-fear extension."""
+"""With meteors and conditioned fear off (default) the simulation behaves
+exactly as the recorded baseline: the extension changes nothing until it is
+switched on. When the baseline was recorded: ``tests/baseline.py``."""
 
 from __future__ import annotations
 

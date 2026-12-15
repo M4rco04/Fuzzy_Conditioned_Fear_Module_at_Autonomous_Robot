@@ -16,7 +16,7 @@ from src.agents.fear import FearView
 from src.model.types import RGB, Position
 
 MissionMode = Literal["exploration", "goal_navigation"]
-NavigationMode = Literal["online", "emotional", "fuzzy", "swarm_emotional", "scaffold"]
+NavigationMode = Literal["online", "emotional", "fuzzy", "swarm_emotional", "hybrid", "scaffold"]
 
 
 @dataclass(frozen=True)
@@ -79,9 +79,12 @@ class NavigationDecision:
         "forced_fear_visit",
         "waiting",
         "turning",
+        "charging",
     ] = "moving"
     metadata: Mapping[str, float] = field(default_factory=dict)
     # ``turning``: the neighbour the rover turns its cameras to (no move).
+    # ``charging``: charge here, in the shade of a dust storm, up to
+    # ``metadata["charge_until"]`` (in the sun charging starts by itself).
     face: Position | None = None
 
 

@@ -23,7 +23,7 @@ SCATTERED = {
 }
 
 
-def scenario(mode="emotional", conditioned=True, seed=11, boulders=None, **meteor):
+def scenario(mode="emotional", conditioned=True, seed=11, boulders=SCATTERED, **meteor):
     model = world(
         mode,
         showers=ACQUISITION + REACQUISITION,

@@ -13,6 +13,7 @@ from src.navigation.observation import _terrain_observation
 from src.navigation.shelter import is_shelter
 from tests.conftest import layout, make_model
 from tests.test_conditioned_fear import SIGN, cue_model
+from tests.test_meteor_events import beside
 
 W = H = 12
 BOULDER = (7, 5)
@@ -64,6 +65,19 @@ def test_shelter_comes_before_solar_charging():
     assert is_shelter(model, rover.pos)
     assert rover.sheltering
     assert not rover.charging
+
+
+def test_charging_goes_on_when_no_shelter_is_in_reach():
+    meteor = MeteorConfig(enabled=True, trigger="manual", zone_radius=None, intensity=0.0,
+                          warning_steps=1, duration_steps=10)
+    model, rover = _known_world({}, meteor, battery=30.0)
+    assert not any(is_shelter(model, cell) for cell in model.traversable_cells)
+    model.environment.trigger_shower()
+    for _ in range(4):
+        model.step()
+    assert rover.sees_shower
+    assert rover.charging and rover.pos == (5, 5)
+    assert rover.battery > 30.0
 
 
 def test_conditioned_stress_never_grades_terrain_fear():
@@ -128,7 +142,7 @@ def test_one_shower_reaches_a_peer_once_by_radio():
     model.environment.trigger_shower()
     for _ in range(10):
         if model.step_count == 3:
-            model.environment.force_impact(a.pos, 0.3)
+            model.environment.force_impact(beside(model, a.pos), 0.3)
         model.step()
     # b lived through the same shower: its own pairing is the one step for
     # this event, a's radio message (sent once) adds nothing on top.
@@ -149,7 +163,7 @@ def test_a_hit_when_the_sign_is_already_feared_still_counts_as_a_trial():
     model.environment.trigger_shower()
     for _ in range(10):
         if model.step_count == 3:
-            model.environment.force_impact(rover.pos, 0.3)
+            model.environment.force_impact(beside(model, rover.pos), 0.3)
         model.step()
     assert rover.meteor_hits == 1
     new = rover.cue_trials[trials:]
@@ -199,7 +213,7 @@ def test_a_terrain_alarm_after_the_sign_is_no_conditioning():
     assert rover.sky_changed
     rover._imprint_sky(1.0)  # an alarm without meteors (e.g. a sand trap)
     assert rover.cue_association() == 0.0
-    model.environment.force_impact(rover.pos, 0.3)
+    model.environment.force_impact(beside(model, rover.pos), 0.3)
     model.step()  # an alarm caused by a meteor while the sign is up
     assert rover.cue_association() > 0.5
 
@@ -256,7 +270,7 @@ def test_a_one_act_trial_counts_as_paired():
     model.environment.trigger_shower()
     for _ in range(12):
         if model.step_count == 3:
-            model.environment.force_impact(rover.pos, 0.3)
+            model.environment.force_impact(beside(model, rover.pos), 0.3)
         model.step()
     assert rover.cue_imprints_one_act == 1
     assert rover.paired_trials == 1 and rover.unpaired_trials == 0
@@ -265,12 +279,12 @@ def test_a_one_act_trial_counts_as_paired():
 def test_a_meteor_hit_does_not_imprint_fear_of_the_ground():
     model = cue_model(meteor=MeteorConfig(
         enabled=True, trigger="manual", zone_radius=None, intensity=0.0,
-        warning_steps=2, duration_steps=4, direct_hull_damage=40.0))
+        warning_steps=2, duration_steps=4))
     rover = model.rovers()[0]
     model.environment.trigger_shower()
     for _ in range(8):
         if model.step_count == 3:
-            model.environment.force_impact(rover.pos, 0.4)
+            model.environment.force_impact(beside(model, rover.pos), 0.4)
         model.step()
     assert rover.meteor_hits >= 1
     assert not rover.anxiety_memory  # the safe ground never predicted the meteors
@@ -286,7 +300,7 @@ def test_a_rover_out_of_reach_is_never_both_extinguished_and_paired():
     for _ in range(5):
         model.step()
     assert not rover.cue_trials  # still open while the shower falls elsewhere
-    model.environment.force_impact(rover.pos, 0.3)  # drove into the meteors
+    model.environment.force_impact(beside(model, rover.pos), 0.3)  # drove into the meteors
     model.step()
     for _ in range(8):
         model.step()
@@ -372,7 +386,7 @@ def test_an_inactive_rover_drops_its_shelter_state_and_hears_no_radio():
     model.environment.trigger_shower()
     for _ in range(3):
         model.step()
-    model.environment.force_impact(a.pos, 0.3)
+    model.environment.force_impact(beside(model, a.pos), 0.3)
     for _ in range(10):
         model.step()
     assert not b.sheltering and not b.sees_shower

@@ -14,7 +14,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from config.cli import add_event_arguments, event_config_overrides
-from config.config import MAP_SOURCES, SimulationConfig
+from config.config import MAP_SOURCES, NAVIGATION_MODES, SimulationConfig
 from src.simulation.session import SimulationSession, snapshot_to_dict
 
 
@@ -35,7 +35,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--rovers", type=int, default=3)
     parser.add_argument(
         "--navigation-mode",
-        choices=("scaffold", "online", "emotional", "fuzzy", "swarm_emotional"),
+        choices=NAVIGATION_MODES,
         default="scaffold",
     )
     parser.add_argument(

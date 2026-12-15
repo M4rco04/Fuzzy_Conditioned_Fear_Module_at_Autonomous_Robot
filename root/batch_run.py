@@ -7,7 +7,7 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
-from config.config import MAP_SOURCES, SimulationConfig
+from config.config import MAP_SOURCES, NAVIGATION_MODES, SimulationConfig
 from src.analytics.benchmark import BenchmarkManager, ExperimentSpec
 from src.analytics.reporting import print_summary
 from src.navigation.registry import available_strategies
@@ -28,7 +28,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--variants",
         nargs="+",
         default=["online", "emotional", "swarm_emotional"],
-        choices=("scaffold", "online", "emotional", "fuzzy", "swarm_emotional"),
+        choices=NAVIGATION_MODES,
     )
     parser.add_argument(
         "--mission-modes",

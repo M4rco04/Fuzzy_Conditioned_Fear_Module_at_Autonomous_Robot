@@ -43,6 +43,13 @@ if TYPE_CHECKING:  # pragma: no cover
 
 # Readings of the usual sky averaged at the start of a mission.
 SKY_CALIBRATION_READINGS = 10
+LOSS_REASONS = {
+    "meteor": "destroyed by a meteorite",
+    "hull": "hull broken",
+    "wheels": "wheels worn out",
+    "battery": "battery empty",
+}
+
 
 class Pioneer3DXAgent(mesa.Agent):
     """Autonomous rover with a conditioned-anxiety mechanism."""
@@ -118,10 +125,20 @@ class Pioneer3DXAgent(mesa.Agent):
         self.chronic_imprints = 0
         self.context_imprints = 0
         self.charging = False
+        # Battery level at which the present charging ends (the full
+        # ``solar_charge_stop`` in the sun, less in the shade of a storm).
+        self.charge_until = float(config.solar_charge_stop)
+        # Way to a charging place: "sun", "shade" (of a dust storm) or None.
+        self.charging_trip: str | None = None
+        # Cells where the solar panels gave little current (a storm nearby).
+        self.dim_cells: set[Position] = set()
         self.charging_steps = 0
         self.dust_shaded_charging_steps = 0
         self.energy_charged = 0.0
         self.is_destroyed = False
+        # What ended the mission of a lost rover: "meteor", "hull", "wheels",
+        # "battery" or "overturned" (None: not lost).
+        self.loss_cause: str | None = None
 
         # Mission state
         self.mission_status = "active"
@@ -202,8 +219,10 @@ class Pioneer3DXAgent(mesa.Agent):
         # Shelter steps spent on warnings that brought no shower.
         self.false_alarm_shelter_steps = 0
 
-        # Meteor showers (src/environment/events.py)
+        # Meteor showers (src/environment/events.py): impacts within the
+        # impact field, and those on the rover's own cell.
         self.meteor_hits = 0
+        self.central_meteor_hits = 0
         # Steps with meteors falling within reach while out of shelter: the
         # exposure the anticipatory (conditioned) response is meant to cut.
         self.exposed_shower_steps = 0
@@ -216,10 +235,16 @@ class Pioneer3DXAgent(mesa.Agent):
         self._overturn_counted = False
         self._goal_event_sent = False
 
-        self.emotional_enabled = self.navigation_mode in {
+        # The two halves of the anxiety mechanism: fear of the terrain and
+        # fear of the sky sign. The hybrid rover has only the second one, as
+        # its fuzzy rules know the terrain from the start.
+        self.terrain_fear_enabled = self.navigation_mode in {
             "emotional",
             "swarm_emotional",
         }
+        self.sky_fear_enabled = (
+            self.terrain_fear_enabled or self.navigation_mode == "hybrid"
+        )
         # Calibrate the usual sky at the start of the mission (the events
         # change the sky only from the first step on): the mean of several
         # readings, so one noisy reading is never taken for the usual sky.
@@ -531,7 +556,7 @@ class Pioneer3DXAgent(mesa.Agent):
     def conditioning_enabled(self) -> bool:
         config = self.model.config
         return bool(
-            self.emotional_enabled
+            self.sky_fear_enabled
             and config.conditioned_fear.enabled
             and config.meteor.enabled
         )
@@ -867,6 +892,8 @@ class Pioneer3DXAgent(mesa.Agent):
             self.sees_shower = False
             return
         self._sense_sky()
+        if self.model.dust_shaded(self.pos):
+            self.dim_cells.add(self.pos)
         if self.is_overturned and self.recovery_steps_left > 0:
             self.sheltering = False
             self.shelter_target = None
@@ -907,6 +934,9 @@ class Pioneer3DXAgent(mesa.Agent):
         )
 
         self._note_shelter(decision)
+        if self._note_charging(decision):
+            self._charge_step()
+            return
         moved = False
         if decision is not None and decision.next_position is not None:
             moved = self._execute_move(decision)
@@ -1036,6 +1066,7 @@ class Pioneer3DXAgent(mesa.Agent):
             if self.recovery_steps_left <= 0:
                 self.mission_status = "overturned"
                 self.status_reason = "overturned - rover broken"
+                self.loss_cause = "overturned"
 
         signature = self.look_at(next_position)
         if self.fear_intensity(signature) > 0.0:
@@ -1247,7 +1278,7 @@ class Pioneer3DXAgent(mesa.Agent):
             # Acute event (or accumulated stress): imprint the cell the rover
             # stands on, unless this terrain is already strongly feared
             # (avoids imprinting every step).
-            if self.emotional_enabled:
+            if self.sky_fear_enabled:
                 signature = self.current_signature()
                 alarm = reading.critical
                 intensity = self._acute_intensity(reading)
@@ -1255,7 +1286,7 @@ class Pioneer3DXAgent(mesa.Agent):
                 # hit says nothing about the ground (usually the safe
                 # regolith of a shelter), so it is not imprinted on it.
                 meteor_hit = self.last_meteor_hit_step == int(self.model.step_count)
-                if meteor_hit:
+                if meteor_hit or not self.terrain_fear_enabled:
                     signature = None
                 if not alarm and signature is not None:
                     # Only real losses add up (battery, slip, damage), not
@@ -1283,9 +1314,12 @@ class Pioneer3DXAgent(mesa.Agent):
             return
 
         if reading.critical and self.stress_armed:
-            if self.emotional_enabled:
+            if self.sky_fear_enabled:
                 signature = self.current_signature()
-                if self.last_meteor_hit_step == int(self.model.step_count):
+                if (
+                    self.last_meteor_hit_step == int(self.model.step_count)
+                    or not self.terrain_fear_enabled
+                ):
                     signature = None  # a meteor hit says nothing about the ground
                 if signature is not None:
                     self.learn_fear(
@@ -1311,21 +1345,27 @@ class Pioneer3DXAgent(mesa.Agent):
             self.stress_armed = True
 
     def _sky_calls_for_shelter(self) -> bool:
-        """The strategy would send the rover to a shelter now (meteors within
-        reach or a feared sky sign): that comes before solar charging."""
+        """The strategy would send the rover to a known shelter now (meteors
+        within reach or a feared sky sign): that comes before solar charging.
+        With no shelter in reach the rover charges as usual."""
 
         if not self.sees_shower and not self.sky_changed:
             return False
-        reaction = getattr(self.strategy, "sky_reaction", None)
-        if reaction is None:
-            return False
-        if reaction(self) != "shelter":
+        takes_shelter = getattr(self.strategy, "takes_shelter", None)
+        if takes_shelter is None or not takes_shelter(self):
             return False
         # Stop charging, so it starts again from solar_charge_start later.
         self.charging = False
         return True
 
     def _should_charge(self) -> bool:
+        """Charge here now: go on charging, or start in the sun.
+
+        Near a dust storm the panels give little current. Whether the rover
+        charges there at all, and up to which level, depends on the way to a
+        better place, so the strategy decides (src/navigation/energy.py).
+        """
+
         config = self.model.config
         terrain = self.current_terrain
         on_safe_ground = (
@@ -1336,8 +1376,28 @@ class Pioneer3DXAgent(mesa.Agent):
             self.charging = False
             return False
         if self.charging:
-            return self.battery < config.solar_charge_stop
-        return self.battery < config.solar_charge_start
+            self.charging = self.battery < self.charge_until
+            return self.charging
+        if self.battery >= config.solar_charge_start or self.model.dust_shaded(self.pos):
+            return False
+        self.charge_until = float(config.solar_charge_stop)
+        return True
+
+    def _note_charging(self, decision: NavigationDecision | None) -> bool:
+        """Book-keeping of the way to a charging place chosen by the strategy;
+        True when the decision is to charge here, in the shade of a storm."""
+
+        meta = decision.metadata if decision is not None else {}
+        if meta.get("to_sun"):
+            self.charging_trip = "sun"
+        elif meta.get("to_shade"):
+            self.charging_trip = "shade"
+        else:
+            self.charging_trip = None
+        if decision is None or decision.status != "charging":
+            return False
+        self.charge_until = float(meta["charge_until"])
+        return True
 
     def _charge_step(self) -> None:
         """Stand still on safe ground and recharge from the solar panels.
@@ -1359,7 +1419,7 @@ class Pioneer3DXAgent(mesa.Agent):
         if shaded:
             rate *= float(config.dust_solar_fraction)
             self.dust_shaded_charging_steps += 1
-        self.battery = min(float(config.solar_charge_stop), self.battery + rate)
+        self.battery = min(self.charge_until, self.battery + rate)
         self.energy_charged += self.battery - self.battery_prev
         self.charging_steps += 1
         self.last_action_reason = (
@@ -1384,10 +1444,12 @@ class Pioneer3DXAgent(mesa.Agent):
             self.charging = False
             return
 
-        if self.battery >= config.solar_charge_stop:
+        if self.battery >= self.charge_until:
             self.charging = False
             self.mission_status = "active"
-            self.status_reason = "battery charged"
+            self.status_reason = (
+                "charged enough to leave the dust shade" if shaded else "battery charged"
+            )
             self.model.record_event(
                 "charged", rover_id=self.unique_id, position=self.pos
             )
@@ -1443,7 +1505,11 @@ class Pioneer3DXAgent(mesa.Agent):
             self._update_mission_status()
 
     def _note_shelter(self, decision: NavigationDecision | None) -> None:
-        """Book-keeping of the shelter reaction chosen by the strategy."""
+        """Book-keeping of the shelter reaction chosen by the strategy.
+
+        ``no_shelter`` in the metadata: the sky called for a shelter, none is
+        known within reach and the rover goes on with its mission.
+        """
 
         sheltering = bool(decision is not None and decision.metadata.get("shelter"))
         if sheltering:
@@ -1462,16 +1528,13 @@ class Pioneer3DXAgent(mesa.Agent):
         self.sheltering = sheltering
         if sheltering:
             meta = decision.metadata  # type: ignore[union-attr]
-            if "shelter_x" in meta:
-                self.shelter_target = (int(meta["shelter_x"]), int(meta["shelter_y"]))
-                at_target = self.pos is not None and tuple(self.pos) == self.shelter_target
-                self.shelter_state = "in_shelter" if at_target else "seeking"
-            else:
-                self.shelter_target = None
-                self.shelter_state = "no_shelter"
+            self.shelter_target = (int(meta["shelter_x"]), int(meta["shelter_y"]))
+            at_target = self.pos is not None and tuple(self.pos) == self.shelter_target
+            self.shelter_state = "in_shelter" if at_target else "seeking"
         else:
             self.shelter_target = None
-            self.shelter_state = None
+            no_shelter = decision is not None and decision.metadata.get("no_shelter")
+            self.shelter_state = "no_shelter" if no_shelter else None
 
     def _apply_environment_hazards(self) -> None:
         """Take the damage of this step's meteor impacts.
@@ -1487,22 +1550,19 @@ class Pioneer3DXAgent(mesa.Agent):
             return
         config = self.model.config.meteor
         if environment.impacts_this_step:
-            damage = 0.0
-            hits = 0
-            for impact in environment.impacts_this_step:
-                distance = hex_distance(self.pos, impact.position)
-                if distance == 0:
-                    damage += float(config.direct_hull_damage)
-                    hits += 1
-                elif distance <= int(config.impact_radius):
-                    damage += float(config.splash_hull_damage)
-                    hits += 1
+            distances = [
+                hex_distance(self.pos, impact.position)
+                for impact in environment.impacts_this_step
+            ]
+            hits = [d for d in distances if d <= int(config.impact_radius)]
             if hits:
+                damage = sum(config.hull_damage(distance) for distance in hits)
                 sheltered = is_shelter(self.model, self.pos)
                 if sheltered:
                     damage *= 1.0 - float(config.shelter_protection)
                 self.hull_condition = clamp(self.hull_condition - damage, 0.0, 100.0)
-                self.meteor_hits += hits
+                self.meteor_hits += len(hits)
+                self.central_meteor_hits += hits.count(0)
                 self.meteor_damage += damage
                 self.last_meteor_hit_step = int(self.model.step_count)
                 if self._cue_trial is not None:
@@ -1512,6 +1572,7 @@ class Pioneer3DXAgent(mesa.Agent):
                     rover_id=self.unique_id,
                     position=self.pos,
                     damage=damage,
+                    distance=min(hits),
                     sheltered=sheltered,
                 )
         if self._meteors_in_reach() and not is_shelter(self.model, self.pos):
@@ -1656,9 +1717,17 @@ class Pioneer3DXAgent(mesa.Agent):
         ):
             self.is_destroyed = True
             self.mission_status = "destroyed"
-            self.status_reason = "critical damage or battery depletion"
+            if self.hull_condition <= 0.0:
+                hit = self.last_meteor_hit_step == int(self.model.step_count)
+                self.loss_cause = "meteor" if hit else "hull"
+            else:
+                self.loss_cause = "wheels" if self.wheel_condition <= 0.0 else "battery"
+            self.status_reason = LOSS_REASONS[self.loss_cause]
             self.model.record_event(
-                "destroyed", rover_id=self.unique_id, position=self.pos
+                "destroyed",
+                rover_id=self.unique_id,
+                position=self.pos,
+                cause=self.loss_cause,
             )
 
     def _update_mission_status(self) -> None:

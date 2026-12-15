@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any
 
-NAVIGATION_MODES = ("scaffold", "online", "emotional", "fuzzy", "swarm_emotional")
+NAVIGATION_MODES = ("scaffold", "online", "emotional", "fuzzy", "swarm_emotional", "hybrid")
 MISSION_MODES = ("exploration", "goal_navigation")
 # Terrain source: windows of the real maps in ``real_maps/`` (Jezero crater on
 # Mars, the Atacama Desert on Earth).
@@ -220,14 +220,19 @@ class MeteorConfig:
     # "rover" (the cell of a random active rover) or a fixed (x, y).
     zone_radius: int | None = 8
     zone_center: str | tuple[int, int] = "random"
-    impact_radius: int = 1
-    # Hull damage of a direct hit (impact on the rover's cell) and of a hit
-    # within ``impact_radius``. A direct hit takes about a third of the
-    # hull: the rover usually survives to learn, as in the other hazards.
-    direct_hull_damage: float = 35.0
-    splash_hull_damage: float = 8.0
-    # Part of the damage absorbed in a shelter (a cell next to boulders or
-    # a steep wall, src/navigation/shelter.py).
+    # Cost of a hit = the impact field (``hull_damage``). A meteorite that
+    # falls on the rover's own cell destroys it. Fragments fly out of the
+    # impact and spread, so a rover ``d`` cells away loses
+    # ``splash_hull_damage / d**2`` of its hull, up to ``impact_radius``: 35
+    # next to the impact, 8.75 two cells away. The near miss is what a rover
+    # learns from (stress 4 * 35 = 140 is an alarm, and it is still alive); two
+    # cells away (stress 35) it feels the hit, but one such hit is no alarm.
+    impact_radius: int = 2
+    direct_hull_damage: float = 100.0
+    splash_hull_damage: float = 35.0
+    # Part of the damage that the rocks of a shelter take (a cell next to
+    # boulders or a steep wall, src/navigation/shelter.py): there a rover
+    # survives even a hit on its own cell, with 20 of its hull lost.
     shelter_protection: float = 0.8
     # Colour of the sky as the camera reads it: bluish flashes before a
     # shower (the Martian sky is blue near the sun), dusty butterscotch
@@ -244,6 +249,15 @@ class MeteorConfig:
             object.__setattr__(self, "zone_center", tuple(int(v) for v in self.zone_center))
         for name in ("sky_signature", "calm_sky_signature"):
             object.__setattr__(self, name, tuple(int(v) for v in getattr(self, name)))
+
+    def hull_damage(self, distance: int) -> float:
+        """Hull a rover in the open loses to an impact ``distance`` cells away."""
+
+        if distance <= 0:
+            return float(self.direct_hull_damage)
+        if distance > self.impact_radius:
+            return 0.0
+        return float(self.splash_hull_damage) / distance**2
 
     def validate(self) -> None:
         if self.trigger not in METEOR_TRIGGERS:
@@ -288,6 +302,10 @@ class ConditionedFearConfig:
     """
 
     enabled: bool = False
+    # Innate response, also without conditioning: meteors falling within reach
+    # send the rover to a shelter. False only for the control rovers of the
+    # studies, which do not react to the sky at all.
+    innate_response: bool = True
     learning_rate: float = 0.35
     extinction_rate: float = 0.2
     asymptote: float = 1.0
@@ -320,6 +338,10 @@ class ConditionedFearConfig:
         ):
             if not 0.0 <= getattr(self, name) <= 1.0:
                 raise ValueError(f"conditioned_fear {name} must be in [0, 1]")
+        if self.enabled and not self.innate_response:
+            raise ValueError(
+                "conditioned_fear extends the innate response: it needs innate_response"
+            )
         if self.slowdown_threshold > self.response_threshold:
             raise ValueError("conditioned_fear slowdown_threshold must be <= response_threshold")
         if not math.isfinite(self.stress_gain) or self.stress_gain < 0:
@@ -560,10 +582,15 @@ class SimulationConfig:
     # Dust storms block sunlight: charging within ``dust_shading_radius``
     # cells of a dust storm runs at ``dust_solar_fraction`` of the normal
     # rate. Opportunity's arrays gave ~700 Wh/sol in clear air and 148 Wh/sol
-    # in the 2007 storm (JPL, 20 Jul 2007): 148 / 700 = 0.21. The charging
-    # planner prefers safe ground outside the shade.
+    # in the 2007 storm (JPL, 20 Jul 2007): 148 / 700 = 0.21.
     dust_solar_fraction: float = 0.21
     dust_shading_radius: int = 2
+    # So a rover does not charge next to a storm while its battery covers the
+    # way out: it keeps ``solar_reserve`` percent on top of what the way to
+    # the next charging place takes, and looks for one in the sun as long as
+    # it has more than that. In the shade it charges only as much as it needs
+    # to leave.
+    solar_reserve: float = 20.0
 
     # Spawning
     spawn_on_safe: bool = True
@@ -723,6 +750,8 @@ class SimulationConfig:
             raise ValueError(
                 "solar charge thresholds must satisfy 0 <= start <= stop <= 100"
             )
+        if not 0.0 <= self.solar_reserve <= self.solar_charge_start:
+            raise ValueError("solar_reserve must be in [0, solar_charge_start]")
         if self.stm_steps < 1:
             raise ValueError("stm_steps must be >= 1")
         if self.context_imprint_weight < 0 or self.habituation_steps <= 0:

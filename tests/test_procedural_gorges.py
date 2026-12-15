@@ -82,8 +82,9 @@ def test_disabled_procedural_output_matches_pre_gorge_baseline():
     ]
 
     # Covers every setting outside the gorges, so a new setting changes it. Recorded
-    # again when the meteor and conditioned-fear settings were merged.
-    assert config.config_hash() == "07f5137bc09520e8"
+    # again when the meteor and conditioned-fear settings were merged, and when the
+    # impact field, the innate response to a shower and the charging reserve came.
+    assert config.config_hash() == "b58da8a564713617"
     assert hashlib.sha256(elevation.tobytes()).hexdigest() == (
         "c2f119f94a569a0c361b44f12e74331ae699d879f0ae5ed7cb3ce84ad71f11df"
     )
