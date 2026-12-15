@@ -10,6 +10,7 @@ from config.config import MeteorConfig, SimulationConfig
 from src.analytics.metrics import collect_episode_metrics, collect_rover_metrics
 from src.model.model import MarsSimulation
 from src.model.types import hex_distance
+from src.navigation.shelter import is_shelter
 from src.navigation.types import NavigationDecision
 from tests.conftest import layout, make_model
 
@@ -214,10 +215,11 @@ def test_a_central_hit_destroys_the_rover():
 
 @pytest.mark.parametrize(
     "impact, damage",
-    [((4, 5), 35.0), ((4, 6), 35.0 / 4), ((4, 7), 0.0)],  # one, two, three cells away
+    # one, two, three and four cells away
+    [((4, 5), 35.0), ((4, 6), 35.0 / 4), ((4, 7), 35.0 / 9), ((4, 8), 0.0)],
 )
 def test_the_damage_falls_with_the_square_of_the_distance(impact, damage):
-    model = meteor_model(MeteorConfig(enabled=True, trigger="manual"), rover_at=(4, 4))
+    model = meteor_model(MeteorConfig(enabled=True, trigger="manual"), rover_at=(4, 4), height=10)
     assert hex_distance((4, 4), impact) == impact[1] - 4
     rover, lost = _hit(model, impact)
     assert lost == pytest.approx(damage, abs=1e-9)
@@ -236,6 +238,16 @@ def test_a_shelter_takes_most_of_the_damage():
     assert _hit_event(model)["sheltered"] is True
 
 
+def test_only_large_boulders_make_a_shelter():
+    meteor = MeteorConfig(enabled=True, trigger="manual")
+    wall = meteor_model(meteor, rover_at=(4, 4), overrides={(4, 5): "SteepSlope"})
+    assert not is_shelter(wall, (4, 4))
+    rover, _ = _hit(wall, (4, 4))
+    assert rover.is_destroyed  # a steep wall gives no cover
+    boulders = meteor_model(meteor, rover_at=(4, 4), overrides={(4, 5): "Boulders"})
+    assert is_shelter(boulders, (4, 4))
+
+
 def test_a_near_miss_is_an_alarm_and_several_destroy():
     model = meteor_model(MeteorConfig(enabled=True, trigger="manual"), rover_at=(4, 4))
     rover, _ = _hit(model, (4, 5))
@@ -245,9 +257,10 @@ def test_a_near_miss_is_an_alarm_and_several_destroy():
     assert rover.is_destroyed and rover.loss_cause == "meteor"
 
 
-def test_a_hit_two_cells_away_is_felt_but_no_alarm():
+@pytest.mark.parametrize("impact", [(4, 6), (4, 7)])  # two and three cells away
+def test_a_hit_two_or_three_cells_away_is_felt_but_no_alarm(impact):
     model = meteor_model(MeteorConfig(enabled=True, trigger="manual"), rover_at=(4, 4))
-    rover, _ = _hit(model, (4, 6))
+    rover, _ = _hit(model, impact)
     assert 0.0 < rover.last_instant_stress < model.config.homeostat.s_crit
 
 

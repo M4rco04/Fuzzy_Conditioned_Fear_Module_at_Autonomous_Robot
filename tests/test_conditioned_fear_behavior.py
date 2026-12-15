@@ -206,24 +206,23 @@ def test_online_ignores_the_sign():
     assert rover.cue_association() == 0.0
 
 
-def test_fuzzy_shelters_at_every_sign_and_never_learns():
-    alarms = tuple(4 + 12 * k for k in range(11))
-    model = world("fuzzy", false_alarms=alarms, cooldown_steps=4)
+def test_fuzzy_knows_nothing_of_the_sign_and_never_learns():
+    """The expert rules value the terrain; what the sky sign means they do
+    not say. The fuzzy rover shelters only while meteors fall (the innate
+    response), never on the sign alone, and learns nothing."""
+
+    alarms = tuple(4 + 12 * k for k in range(5))
+    model = world("fuzzy", false_alarms=alarms, showers=(70,), cooldown_steps=4)
     rover = place(model, mode="fuzzy")
-    states = {}
-    for _ in range(alarms[-1] + 4):
-        model.step()
-        if model.environment.cs_active:
-            states.setdefault(model.environment.event_id, set()).add(rover.shelter_state)
-    # The fixed rule answers every sign: with a shelter in reach it drives
-    # there, otherwise it goes on with its mission and looks for one.
-    assert len(states) == len(alarms)
-    assert all(seen & {"seeking", "in_shelter", "no_shelter"} for seen in states.values())
-    sought = [start for start in alarms if shelter_events(model, rover, start, start + 2)]
-    assert len(sought) >= len(alarms) - 2
+    assert rover.strategy.sky_response(rover) == "innate"
+    run(model, 66)
+    assert model.environment.false_alarms == len(alarms)
+    assert not shelter_events(model, rover, 0, 66)
+    run(model, 9)  # warning 70-72, shower 73-75
+    assert not shelter_events(model, rover, 70, 72)
+    assert shelter_events(model, rover, 73, 75)
     assert rover.cue_association() == 0.0
     assert rover.cue_trials == []
-    assert model.environment.false_alarms >= 10
 
 
 def test_hybrid_without_meteors_drives_exactly_like_fuzzy():

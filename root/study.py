@@ -16,9 +16,8 @@ Parts:
                  response and extinction of the conditioned fear (an
                  extension, not in the papers; only on request)
   meteors      - survival against the number of meteorites: no reaction to
-                 the sky, the innate response, conditioned fear and the
-                 fixed rule, all with the same fuzzy terrain rules (only on
-                 request)
+                 the sky, the innate response and conditioned fear, all
+                 with the same fuzzy terrain rules (only on request)
 
 Example:
     uv run study --runs 100 --sens-runs 50 --workers 6
@@ -133,12 +132,12 @@ CUE_CHECKPOINT = 10  # steps between saved points of the association curve
 # Survival against the number of meteorites: 1-8 meteorites per shower step
 # (``MeteorConfig.intensity``, 8-64 per shower) in two protocols, the one of
 # the conditioning part (five showers, five signs alone that extinguish the
-# fear, a last shower) and ten showers without a false alarm. All four
+# fear, a last shower) and ten showers without a false alarm. All three
 # conditions drive by the same fuzzy terrain rules (the hybrid rover is the
 # fuzzy rover with a learnt sky response), so they differ only in the
 # reaction to the sky: none at all, the innate response (shelter while
-# meteors fall within reach), conditioned fear (also on the learnt sign) and
-# the fixed rule of the fuzzy rover (shelter at every sign, known in advance).
+# meteors fall within reach; the fuzzy rover reacts so, as its rules know
+# nothing of the sign) and conditioned fear (also on the learnt sign).
 METEOR_INTENSITIES = (1.0, 2.0, 3.0, 4.0, 6.0, 8.0)
 METEOR_PROTOCOLS: list[tuple[str, tuple[int, ...], tuple[int, ...]]] = [
     # (protocol, showers, signs without a shower)
@@ -148,19 +147,16 @@ METEOR_PROTOCOLS: list[tuple[str, tuple[int, ...], tuple[int, ...]]] = [
 NO_SKY_RESPONSE = "No sky response"
 INNATE_RESPONSE = "Innate response only"
 CONDITIONED_FEAR = "Conditioned fear"
-FIXED_RULE = "Fixed rule (fuzzy)"
 METEOR_CONDITIONS: list[tuple[str, str, ConditionedFearConfig]] = [
     # (condition, navigation mode, sky response)
     (NO_SKY_RESPONSE, "hybrid", ConditionedFearConfig(enabled=False, innate_response=False)),
     (INNATE_RESPONSE, "hybrid", ConditionedFearConfig(enabled=False)),
     (CONDITIONED_FEAR, "hybrid", ConditionedFearConfig(enabled=True)),
-    (FIXED_RULE, "fuzzy", ConditionedFearConfig(enabled=False)),
 ]
 # (A, B): what B adds to A, tested at every number of meteorites.
 METEOR_COMPARISONS = [
     (NO_SKY_RESPONSE, INNATE_RESPONSE),
     (INNATE_RESPONSE, CONDITIONED_FEAR),
-    (CONDITIONED_FEAR, FIXED_RULE),
 ]
 
 
@@ -673,7 +669,8 @@ def write_report(out: Path, args: argparse.Namespace, results: dict[str, Any], s
                   f"({CONDITIONING_METEOR.warning_steps} steps). Defaults of `MeteorConfig` and "
                   "`ConditionedFearConfig`. Plain rovers never react; all anxious rovers shelter while "
                   "meteors fall within reach (innate response); only the conditioned rover also "
-                  "shelters on the sign alone; fuzzy rules shelter at every sign by a fixed rule. "
+                  "shelters on the sign alone; the fuzzy rules know nothing of the sign, so the fuzzy "
+                  "rover too shelters only while meteors fall. "
                   "*Exposed steps*: steps out of shelter with meteors within reach, per shower and "
                   f"rover, mean over showers {', '.join(map(str, LEARNT_SHOWERS))} (sign learnt) and in "
                   "the last shower (after extinction); this is what the anticipation changes. The "
@@ -727,11 +724,11 @@ def write_report(out: Path, args: argparse.Namespace, results: dict[str, Any], s
                   f"the fear before the last shower). A meteorite destroys a rover in its cell "
                   f"({meteor.direct_hull_damage:g} hull points) and damages one up to {meteor.impact_radius} "
                   f"cells away ({meteor.splash_hull_damage:g}/d²); a shelter takes "
-                  f"{100 * meteor.shelter_protection:.0f}% of the damage. One rover; all four conditions drive "
-                  "by the same fuzzy terrain rules and differ only in the reaction to the sky: none, the "
-                  "innate response (shelter while meteors fall within reach), conditioned fear (also on the "
-                  "learnt sign) and the fixed rule of the fuzzy rover (shelter at every sign, known in "
-                  "advance). Without a shelter within reach every rover goes on with its mission."), ""]
+                  f"{100 * meteor.shelter_protection:.0f}% of the damage. One rover; all three conditions "
+                  "drive by the same fuzzy terrain rules and differ only in the reaction to the sky: none, "
+                  "the innate response (shelter while meteors fall within reach; the fuzzy rover reacts so, "
+                  "as its rules know nothing of the sign) and conditioned fear (also on the learnt sign). "
+                  "Without a shelter within reach every rover goes on with its mission."), ""]
         conditions = [c for c, _, _ in METEOR_CONDITIONS if c in set(rates["condition"])]
         keys = [(p, v) for p in protocols for v in sorted(rates[rates.protocol == p]["value"].unique())]
 

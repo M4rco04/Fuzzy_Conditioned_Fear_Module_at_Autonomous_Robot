@@ -203,7 +203,7 @@ def test_meteors_is_a_study_part_on_request_only():
     # The same fuzzy terrain rules everywhere: the hybrid rover is the fuzzy
     # one with a learnt sky response.
     assert modes == {study.NO_SKY_RESPONSE: "hybrid", study.INNATE_RESPONSE: "hybrid",
-                     study.CONDITIONED_FEAR: "hybrid", study.FIXED_RULE: "fuzzy"}
+                     study.CONDITIONED_FEAR: "hybrid"}
     assert not fear[study.NO_SKY_RESPONSE].innate_response
     assert fear[study.INNATE_RESPONSE].innate_response and not fear[study.INNATE_RESPONSE].enabled
     assert fear[study.CONDITIONED_FEAR].enabled
@@ -227,12 +227,11 @@ def test_meteor_tables_tests_report_and_figure(tmp_path):
         for seed in range(6):
             # Without a reaction the rover dies to meteorites on every second
             # map at 1 meteorite per step and on every map at 4; the others
-            # survive (the fuzzy rule loses one map to the terrain).
+            # survive.
             dies = seed % 2 == 0 or value == 4.0
             rows.append(_meteor_episode(study.NO_SKY_RESPONSE, value, seed, int(not dies), int(dies), 6.0))
             rows.append(_meteor_episode(study.INNATE_RESPONSE, value, seed, 1, 0, 2.5))
             rows.append(_meteor_episode(study.CONDITIONED_FEAR, value, seed, 1, 0, 2.0))
-            rows.append(_meteor_episode(study.FIXED_RULE, value, seed, int(seed != 5), 0, 1.0))
     # The other protocol: everybody survives.
     rows += [_meteor_episode(c, 1.0, s, 1, 0, 1.0, protocol="5 showers + 5 false alarms")
              for c, _, _ in study.METEOR_CONDITIONS for s in range(6)]
@@ -241,8 +240,6 @@ def test_meteor_tables_tests_report_and_figure(tmp_path):
     ten = "10 showers"
     assert rates.loc[(ten, 1.0, study.NO_SKY_RESPONSE), "survival_rate"] == 0.5
     assert rates.loc[(ten, 4.0, study.NO_SKY_RESPONSE), "lost_to_meteors_rate"] == 1.0
-    assert rates.loc[(ten, 4.0, study.FIXED_RULE), "lost_to_meteors_rate"] == 0.0
-    assert rates.loc[(ten, 4.0, study.FIXED_RULE), "survival_rate"] == 5 / 6
     assert rates.loc[(ten, 1.0, study.CONDITIONED_FEAR), "exposed_per_shower_mean"] == 2.0
     assert rates.loc[("5 showers + 5 false alarms", 1.0, study.NO_SKY_RESPONSE), "survival_rate"] == 1.0
     tests = study.meteor_tests(frame)
@@ -265,7 +262,7 @@ def test_meteor_tables_tests_report_and_figure(tmp_path):
     report = study.write_report(tmp_path, args, {"simulations": len(frame), "meteors": (rates, tests)}, None)
     text = report.read_text(encoding="utf-8")
     assert "## 6. Survival against the number of meteorites" in text
-    assert "| 10 showers " in text and "| 4 (32) " in text and study.FIXED_RULE in text
+    assert "| 10 showers " in text and "| 4 (32) " in text and study.CONDITIONED_FEAR in text
     assert "Paired tests of survival, 5 showers + 5 false alarms" in text
     alarms = text.split("Steps in shelter per false alarm faced")[1].split("\n\n")[1]
     assert "5 showers + 5 false alarms" in alarms and "10 showers" not in alarms

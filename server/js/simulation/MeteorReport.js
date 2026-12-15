@@ -25,7 +25,6 @@ const SKY_RESPONSE_TEXT = {
   none: "does not react to the sky",
   innate: "shelters only while meteors fall (sign not learnt)",
   conditioned: "conditioned fear: the sign alone sends it to a shelter once learnt",
-  rule: "fixed rule: every sign sends it to a shelter",
 };
 
 function plural(count, word) {

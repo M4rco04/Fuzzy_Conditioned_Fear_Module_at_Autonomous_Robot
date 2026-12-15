@@ -59,8 +59,8 @@ class RoverSnapshot:
     shelter_state: str | None = None
     # Meteors fall within reach of the rover (kept until the shower ends).
     sees_shower: bool = False
-    # What the rover reacts to in the sky: "none", "innate", "conditioned"
-    # or "rule" (NavigationStrategy.sky_response).
+    # What the rover reacts to in the sky: "none", "innate" or "conditioned"
+    # (NavigationStrategy.sky_response).
     sky_response: str = "none"
 
 

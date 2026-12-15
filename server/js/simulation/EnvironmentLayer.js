@@ -18,11 +18,13 @@ import { MeteorShower } from "../hazards/MeteorShower.js";
 
 const SIGN_FLASH_COLOR = 0xcfe0ff;
 // Impact field by distance from the cell hit: the hit itself (destroys a
-// rover in the open), next to it (35 hull), two cells away (8.75 hull).
+// rover in the open), next to it (35 hull), two cells away (8.75 hull),
+// three cells away (3.89 hull).
 const FIELD_STYLE = [
   { color: 0xff3b2f, opacity: 0.8 },
   { color: 0xff8c42, opacity: 0.5 },
   { color: 0xffd166, opacity: 0.32 },
+  { color: 0xfff1a8, opacity: 0.18 },
 ];
 const FIELD_LIFE = 1.8;
 const FIELD_LIFT = 0.05;
@@ -93,7 +95,7 @@ export class EnvironmentLayer {
     }
     // The bolide lands before the next snapshot arrives.
     const flightTime = Math.max(0.25, Math.min(1.2, (0.9 * durationMs) / 1000));
-    const radius = Number(env.impact_radius ?? 2);
+    const radius = Number(env.impact_radius ?? 3);
     for (const impact of env.impacts ?? []) {
       const target = this.ground.toWorld(impact.position[0], impact.position[1]);
       this.meteors.launch(target, {

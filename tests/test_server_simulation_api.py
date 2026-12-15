@@ -181,7 +181,7 @@ def test_a_shower_falls_around_the_rover_the_viewer_follows():
         assert rover["sees_shower"] is False
         assert before["environment"]["response_threshold"] == 0.5
         assert before["environment"]["slowdown_threshold"] == 0.25
-        assert before["environment"]["impact_radius"] == 2
+        assert before["environment"]["impact_radius"] == 3
         _, warned = _request_json(
             base + "/api/simulation/meteor", method="POST",
             payload=json.dumps({"rover_id": rover["rover_id"]}).encode(),

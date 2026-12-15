@@ -219,10 +219,10 @@ export class HazardPanel {
       button.title = reason;
     }
     this.element.querySelector("[data-target]").textContent = roverId == null ? "" : `around rover R${roverId}`;
-    const impact = env.impact_radius ?? 2;
+    const impact = env.impact_radius ?? 3;
     this.element.querySelector("[data-simulation-note]").textContent = reason
       || `A hit on the rover's cell destroys it; fragments reach ${impact} cells around the impact. `
-      + "A shelter (safe ground next to rocks or a steep wall) takes most of a hit.";
+      + "A shelter (safe ground next to large boulders) takes most of a hit.";
   }
 
   // ------------------------------------------------------------------

@@ -35,7 +35,7 @@ export class SimulationPanel {
         <button type="button" data-action="step" aria-label="Advance one simulation step">Step</button>
         <button type="button" data-action="reset" aria-label="Reset simulation">Reset</button>
         <button type="button" data-action="view" aria-label="Show the whole terrain">View</button>
-        <label class="simulation-shelters" data-shelters hidden title="Cells that shelter a rover from meteors (safe ground next to boulders or a steep wall)">
+        <label class="simulation-shelters" data-shelters hidden title="Cells that shelter a rover from meteors (safe ground next to large boulders)">
           <input type="checkbox" checked aria-label="Show shelters"> Shelters
         </label>
         <label class="simulation-speed">Speed

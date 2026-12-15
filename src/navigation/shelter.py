@@ -1,8 +1,9 @@
 """Shelter from meteor showers.
 
 A shelter is the end of standing in the open: firm safe ground (safe
-regolith) next to boulders or a steep wall, which cover part of the sky.
-Loose sand, slopes, ventifacts, shadow or dust are never a shelter. Bielecki et al.
+regolith) next to large boulders, which cover part of the sky. A steep
+slope gives no cover, and loose sand, slopes, ventifacts, shadow or dust
+are never a shelter. Bielecki et al.
 (2017): an animal attacked by a bird of prey in the open learns to avoid
 open spaces. In a shelter a rover takes ``1 - shelter_protection`` of the
 impact damage.
@@ -20,7 +21,8 @@ from src.model.types import Position, squeezed
 if TYPE_CHECKING:  # pragma: no cover
     from src.model.model import MarsSimulation
 
-COVER_TERRAIN = frozenset({TerrainType.BOULDERS, TerrainType.STEEP_SLOPE})
+# Only large boulders give cover.
+COVER_TERRAIN = frozenset({TerrainType.BOULDERS})
 
 
 def _terrain_type(info: Any) -> TerrainType | None:

@@ -26,7 +26,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 
 from config.config import SimulationConfig
-from src.model.types import Position, hex_distance, rgb_distance, squeezed
+from src.model.types import Position, hex_distance, squeezed
 from src.navigation.board import HexGridBoard
 from src.navigation.costs import TerrainCost, mean_cost, risk_cost, stress_aversion
 from src.navigation.energy import seek_charging_spot
@@ -339,8 +339,8 @@ class _StrategyBase:
 
     def sky_response(self, rover) -> str:
         """What the rover reacts to in the sky: ``"none"``, ``"innate"``
-        (shelter while meteors fall within reach), ``"conditioned"`` (also on
-        a learnt sign) or ``"rule"`` (shelter at every sign, a fixed rule)."""
+        (shelter while meteors fall within reach) or ``"conditioned"`` (also
+        on a learnt sign)."""
 
         return "none"
 
@@ -856,7 +856,10 @@ class FuzzyStrategy(_AverseStrategy):
 
     No fear memory and no learning: the rules in ``src/navigation/fuzzy.py``
     value every known cell from its terrain risk, slope and energy cost and
-    from the rover's own state (hull and wheels, battery, stress).
+    from the rover's own state (hull and wheels, battery, stress). They say
+    nothing about the sky: the warning sign is the unexpected hazard, so
+    the fuzzy rover shelters only while meteors already fall (the innate
+    response) and never on the sign.
     """
 
     WEIGHT = "fuzzy_weight"
@@ -902,24 +905,17 @@ class FuzzyStrategy(_AverseStrategy):
         return degree >= float(self.config.fuzzy_retreat_level)
 
     def sky_reaction(self, rover) -> str | None:
-        """Expert rule written in by the designer: the known warning sign or
-        falling meteors mean "go to a shelter", every time, without learning."""
+        """Innate response only: meteors falling within reach send the rover
+        to a shelter. The sign alone changes nothing, and nothing is learnt."""
 
-        meteor = self.config.meteor
-        if not meteor.enabled:
+        if self.sky_response(rover) == "none":
             return None
-        if getattr(rover, "sees_shower", False):
-            return "shelter"
-        reading = getattr(rover, "sky_reading", None)
-        if reading is not None and rgb_distance(reading, meteor.sky_signature) <= float(
-            self.config.sky_margin
-        ):
-            return "shelter"
-        return None
-
+        return "shelter" if getattr(rover, "sees_shower", False) else None
 
     def sky_response(self, rover) -> str:
-        return "rule" if self.config.meteor.enabled else "none"
+        if not self.config.meteor.enabled or not self.config.conditioned_fear.innate_response:
+            return "none"
+        return "innate"
 
 
 class HybridStrategy(FuzzyStrategy):

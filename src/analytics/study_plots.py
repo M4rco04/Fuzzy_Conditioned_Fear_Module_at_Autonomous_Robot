@@ -208,17 +208,15 @@ def plot_conditioning(rates: pd.DataFrame, curve: pd.DataFrame, meteor, path: Pa
 def _sky_color(condition: str) -> str:
     """Hue of a reaction to the sky (meteor figure): blue none (as the plain
     rover), aqua the innate response, orange conditioned fear (the anxiety
-    mechanism), violet the fixed rule (fuzzy rules). The lines keep this
-    order from bottom to top, so only neighbouring hues meet (validated as
-    adjacent pairs on the dark surface)."""
+    mechanism). The lines keep this order from bottom to top, so only
+    neighbouring hues meet (validated as adjacent pairs on the dark
+    surface)."""
 
     name = condition.lower()
     if "innate" in name:
         return AQUA
     if "conditioned" in name:
         return ORANGE
-    if "rule" in name or "fuzzy" in name:
-        return VIOLET
     return BLUE
 
 

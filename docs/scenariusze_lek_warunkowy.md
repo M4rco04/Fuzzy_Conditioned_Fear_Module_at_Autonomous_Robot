@@ -77,29 +77,30 @@ Każdy scenariusz jest opisany krokami algorytmu: przebieg pierwszego zdarzenia,
   łazika.
 - **Alarm:** nagłe uszkodzenie kadłuba przez odłamki meteorytu, który spadł obok.
 - **Wzorzec:** zmieniona barwa nieba tuż przed uderzeniem. Samo miejsce niewiele mówi, bo meteoryty spadają losowo.
-- **Następnym razem:** już zmiana barwy nieba sprawia, że łazik przerywa jazdę i jedzie do schronienia przy głazach lub
-  stromej ścianie.
+- **Następnym razem:** już zmiana barwy nieba sprawia, że łazik przerywa jazdę i jedzie do schronienia przy dużych
+  głazach.
 - **Artykuły:** podobny przykład podaje artykuł z 2017: zwierzę, które na polu zaatakował drapieżny ptak, unika potem
   otwartych przestrzeni.
 - **Symulacja:** działa (`--meteors`), opis niżej. Szczegóły: [README](../README.md) (2.6, 6.10 i 7.5).
 
 **Koszt uderzenia (pole rażenia).** Meteoryt, który spadnie na pole łazika, niszczy go. Odłamki rozlatują się od miejsca
-uderzenia, więc łazik oddalony o d pól traci 35/d² punktów kadłuba, najdalej 2 pola od uderzenia
-(`MeteorConfig.hull_damage`). Schronienie, czyli pole przy głazach albo stromej ścianie, przejmuje 80% obrażeń:
+uderzenia, więc łazik oddalony o d pól traci 35/d² punktów kadłuba, najdalej 3 pola od uderzenia
+(`MeteorConfig.hull_damage`). Schronienie, czyli pole przy dużych głazach, przejmuje 80% obrażeń:
 
 | Odległość od uderzenia | Otwarty teren | Schronienie |
 |---|---|---|
 | 0 pól (trafienie centralne) | 100, zniszczenie | 20 |
 | 1 pole | 35 | 7 |
 | 2 pola | 8,75 | 1,75 |
-| 3 pola i więcej | 0 | 0 |
+| 3 pola | 3,89 | 0,78 |
+| 4 pola i więcej | 0 | 0 |
 
 **Uczenie się.** Każdy punkt utraconego kadłuba to 4 punkty stresu. Uderzenie w sąsiednie pole daje stres 140, powyżej
-progu alarmu `S_crit` = 55: łazik je przeżywa i jednym aktem zapamiętuje znak na niebie (V = 1). Uderzenie dwa pola
-dalej (stres 35) łazik odczuwa, ale samo nie wywołuje alarmu. Trafienie centralne niczego nie uczy, bo łazik ginie;
-w artykułach też wzorzec zapisuje tylko ten, kto zdarzenie przeżył. Lęk rośnie także stopniowo: każdy deszcz po znaku,
-nawet bez trafienia, dodaje 0,35·(1 − V) (Rescorla–Wagner; artykuł z 2025 opisuje takie warunkowanie dla bodźców,
-które nie zagrażają agentowi). Sam znak bez deszczu mnoży V przez 0,8; tego wygaszania w artykułach nie ma.
+progu alarmu `S_crit` = 55: łazik je przeżywa i jednym aktem zapamiętuje znak na niebie (V = 1). Uderzenie dwa lub trzy
+pola dalej (stres 35 albo 15,6) łazik odczuwa, ale samo nie wywołuje alarmu. Trafienie centralne niczego nie uczy, bo
+łazik ginie; w artykułach też wzorzec zapisuje tylko ten, kto zdarzenie przeżył. Lęk rośnie także stopniowo: każdy
+deszcz po znaku, nawet bez trafienia, dodaje 0,35·(1 − V) (Rescorla–Wagner; artykuł z 2025 opisuje takie warunkowanie
+dla bodźców, które nie zagrażają agentowi). Sam znak bez deszczu mnoży V przez 0,8; tego wygaszania w artykułach nie ma.
 
 **Reakcja.** Tak reagują łaziki z lękiem warunkowym (`emotional`, `swarm_emotional`, `hybrid`); V to siła lęku przed
 znakiem:
@@ -112,8 +113,8 @@ znakiem:
 | Meteoryty spadają w jego zasięgu | Chowa się bez względu na V (reakcja wrodzona, ale bez ostrzeżenia) i czeka do końca deszczu. |
 | Brak znanego schronienia w zasięgu 6 ruchów | Jedzie dalej z misją: stojąc na otwartym terenie, niczego nie zyskuje, a jadąc, może trafić na schronienie albo wyjechać ze strefy. |
 
-Droga do schronienia omija teren, z którego łazik by się wycofał. Dla porównania łazik `fuzzy` chowa się przy każdym
-znaku według stałej reguły (zagrożenie zna z góry), a `online` nie reaguje wcale.
+Droga do schronienia omija teren, z którego łazik by się wycofał. Dla porównania reguły łazika `fuzzy` nic nie wiedzą o
+znaku, więc chowa się dopiero wtedy, gdy meteoryty spadają, a `online` nie reaguje wcale.
 
 **Dlaczego schronienie, a nie cofanie.** Algorytm z artykułów cofa łazika, aż okoliczności przestaną być podobne do
 wzorca. To działa przy niebezpiecznym miejscu, ale znak jest na niebie i widać go wszędzie. Meteoryty spadają w strefie
@@ -122,9 +123,11 @@ przejmuje 80% obrażeń. Wcześniej łazik bez schronienia w zasięgu stawał i 
 podniosła przeżycie z 38,2% do 46,7% (mapy 100–249, 2 i 3 meteoryty na krok, test parami, p < 0,0001), a promień
 szukania 8 lub 10 ruchów zamiast 6 nic nie zmienił.
 
-**Wyniki.** Badanie `uv run study --parts meteors` (200 odłożonych map na każdym terenie, 15 grudnia 2026): jeden
-łazik w eksploracji, teren oceniają wszędzie te same reguły fuzzy, a łaziki różnią się tylko reakcją na niebo.
-Przeżycie przy domyślnych 2 meteorytach na krok, Mars / Atakama:
+**Wyniki.** Badanie `uv run study --parts meteors` (200 odłożonych map na każdym terenie, 15 grudnia 2026): jeden łazik
+w eksploracji, teren oceniają wszędzie te same reguły fuzzy, a łaziki różnią się tylko reakcją na niebo. Badanie
+przeprowadzono jeszcze przy dawnych regułach: schronieniem było też pole przy stromym zboczu, odłamki sięgały 2 pól, a
+łazik `fuzzy` chował się przy każdym znaku według stałej reguły (dziś jej nie ma). Przeżycie przy domyślnych 2
+meteorytach na krok, Mars / Atakama:
 
 | Reakcja na niebo | 5 deszczy + 5 fałszywych alarmów | 10 deszczy |
 |---|---|---|
@@ -141,10 +144,10 @@ w schronieniu 1,2–1,8 kroku, a reguła 2,3–2,6. Pełne tabele: [README](../R
 **Animacja w przeglądarce.** Przycisk *Meteor shower* w panelu **HAZARDS · CONDITIONED FEAR** nie odtwarza nagrania,
 tylko wywołuje zdarzenie w symulacji Pythona: znak na niebie, a po 3 krokach deszcz wokół łazika wybranego w panelu
 symulacji. Łazik reaguje według swojego trybu, bez żadnego skryptu, a obrażenia liczy pole rażenia z tabeli wyżej. Każde
-uderzenie pokazuje na chwilę swoje pole rażenia na ziemi: czerwone pole trafienia, pomarańczowe pola o 1 dalej i żółte
-o 2. Panel pokazuje, co łazik widzi na niebie, siłę lęku V z progiem 0,5, reakcję i kadłub, a dziennik pod nim: znak,
-deszcz, trafienia z odległością, zapis znaku i jego wygaszanie. *Sign only (false alarm)* wywołuje sam znak, który
-wygasza lęk.
+uderzenie pokazuje na chwilę swoje pole rażenia na ziemi: czerwone pole trafienia, pomarańczowe pola o 1 dalej, żółte o
+2 i bladożółte o 3. Panel pokazuje, co łazik widzi na niebie, siłę lęku V z progiem 0,5, reakcję i kadłub, a dziennik
+pod nim: znak, deszcz, trafienia z odległością, zapis znaku i jego wygaszanie. *Sign only (false alarm)* wywołuje sam
+znak, który wygasza lęk.
 
 ### S2. Burza piaskowa z wyładowaniami
 
@@ -189,9 +192,10 @@ wygasza lęk.
 - **Symulacja:** brak.
 - **Animacja:** pokaz *Rock avalanche in the ravine*. Za pierwszym razem głazy uderzają w łazika; za drugim łazik
   wycofuje się, gdy tylko zadrży grunt.
-- **Konflikt z S1:** schronieniem przed meteorytami jest pole przy głazach albo stromej ścianie, a w wąwozie to właśnie
-  podnóże ściany, czyli najgorsze miejsce w czasie lawiny. Jeśli S4 trafi do symulacji, wybór schronienia musi brać pod
-  uwagę oba zagrożenia: łazik, który boi się ciasnych miejsc, nie powinien chować się przed deszczem w wąwozie.
+- **Konflikt z S1:** schronieniem przed meteorytami jest tylko pole przy dużych głazach, a stroma ściana nie osłania.
+  Gdy jednak głazy leżą przy ścianie, schronienie wypada u jej podnóża, czyli w najgorszym miejscu w czasie lawiny.
+  Jeśli S4 trafi do symulacji, wybór schronienia musi brać pod uwagę oba zagrożenia: łazik, który boi się ciasnych
+  miejsc, nie powinien chować się przed deszczem w wąwozie.
 
 ### S5. Utknięcie w sypkim piasku
 

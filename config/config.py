@@ -224,14 +224,15 @@ class MeteorConfig:
     # falls on the rover's own cell destroys it. Fragments fly out of the
     # impact and spread, so a rover ``d`` cells away loses
     # ``splash_hull_damage / d**2`` of its hull, up to ``impact_radius``: 35
-    # next to the impact, 8.75 two cells away. The near miss is what a rover
-    # learns from (stress 4 * 35 = 140 is an alarm, and it is still alive); two
-    # cells away (stress 35) it feels the hit, but one such hit is no alarm.
-    impact_radius: int = 2
+    # next to the impact, 8.75 two cells away, 3.89 three cells away. The near
+    # miss is what a rover learns from (stress 4 * 35 = 140 is an alarm, and it
+    # is still alive); two or three cells away (stress 35 or 15.6) it feels the
+    # hit, but one such hit is no alarm.
+    impact_radius: int = 3
     direct_hull_damage: float = 100.0
     splash_hull_damage: float = 35.0
     # Part of the damage that the rocks of a shelter take (a cell next to
-    # boulders or a steep wall, src/navigation/shelter.py): there a rover
+    # large boulders, src/navigation/shelter.py): there a rover
     # survives even a hit on its own cell, with 20 of its hull lost.
     shelter_protection: float = 0.8
     # Colour of the sky as the camera reads it: bluish flashes before a

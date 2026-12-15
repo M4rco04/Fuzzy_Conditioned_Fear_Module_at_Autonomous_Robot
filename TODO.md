@@ -26,7 +26,7 @@ przeglądarce.
 | Wszystko z poprzedniego repozytorium: mapy Marsa i Atakamy, fizyka jazdy, homeostat, pamięć lęku, rój, badania | ✅ na `main` |
 | Reguły rozmyte dla znanych zagrożeń (`fuzzy`) | ✅ na `main` |
 | Deszcz meteorytów w symulacji: znak na niebie, lęk warunkowy, wygaszanie, schronienie | ✅ na `main` |
-| Pole rażenia meteorytu: trafienie centralne niszczy łazika, odłamki sięgają 2 pól | ✅ na `feature/gorge-map` |
+| Pole rażenia meteorytu: trafienie centralne niszczy łazika, odłamki sięgają 3 pól | ✅ na `feature/gorge-map` |
 | Tryb łączony `hybrid` | ✅ na `feature/gorge-map` |
 | Ładowanie: łazik nie ładuje się przy burzy pyłowej, jeśli bateria starczy na odjazd | ✅ na `feature/gorge-map` |
 | Mapa z wąwozami (gałąź `robert`) | ✅ scalona na `feature/gorge-map`; pokazy zagrożeń nie korzystają jeszcze z wąwozu |
@@ -61,9 +61,9 @@ z meteorytami i animacjami.
   konfigurację tylko wtedy, gdy je podano.
 - [ ] **Dopasować pokazy do wąwozu.** Pokazy osunięcia i lawiny wycinają własny wąwóz (*Carve ravine*) obok łazika, a
   wąwóz z mapy jest jedną siatką i scenariusze go nie widzą. Najlepiej, żeby korzystały z gotowego wąwozu.
-- [ ] **Ustalić, co w wąwozie jest schronieniem.** Dziś to bezpieczny regolit przy głazach lub stromej ścianie. Na dnie
-  wąwozu takich pól jest tylko 4–8% (sprawdzone na 6 mapach), choć ściany zasłaniają tam część nieba. Przy lawinie
-  podnóże ściany jest za to najgorszym miejscem (etap 3).
+- [x] **Ustalić, co w wąwozie jest schronieniem.** Tylko bezpieczny regolit przy dużych głazach (`Boulders`); stroma
+  ściana nie osłania. Na mapach z wąwozami zostaje przez to połowa schronień, na Marsie 89%, na Atakamie 71%
+  (ziarna 1000–1009).
 - [ ] **Nachylenie na mapach generowanych.** Generator nadaje nachylenie niezależnie od klasy terenu, więc bezpieczny
   regolit bywa stromy. Dlatego 65–88% łazików z lękiem uczy się tam bać bezpiecznego gruntu.
 - [ ] **Poprawić raport `uv run validate`.** Zdanie, że kontrole a–d przechodzą na mapach generowanych, nie jest prawdą
@@ -102,7 +102,7 @@ meteorytów. Sygnały i reakcje są opisane w [docs/scenariusze_lek_warunkowy.md
 | Zagrożenie | Sygnał | Skutek | Reakcja na sygnał | Największa trudność |
 |---|---|---|---|---|
 | Burza z piorunami | niebo ciemnieje, rośnie pole elektryczne | spalona elektronika | wycofanie się, zanim uderzy piorun; gdy burza objęła całą okolicę: stop, maszt w dół | burza pyłowa jest dziś nieruchomą klasą terenu, a łazik nie ma czujnika pola ani stanu elektroniki |
-| Lawina kamieni | dudnienie i drgania | uszkodzony kadłub, zasypana droga | wyjazd z wąwozu | pole przy stromej ścianie to dziś schronienie przed meteorytami, a przy lawinie najgorsze miejsce |
+| Lawina kamieni | dudnienie i drgania | uszkodzony kadłub, zasypana droga | wyjazd z wąwozu | głazy u podnóża ściany dają schronienie przed meteorytami, a przy lawinie to najgorsze miejsce |
 | Osunięcie się ziemi | przechył, koła tracą podparcie | upadek, wywrócenie, oberwana krawędź | cofnięcie na ostatnie pewne pole | zdarzenie obejmuje jedno pole i trwa ułamek sekundy |
 
 - [x] **Przerobić animacje z modelu odruchów na lęk warunkowy.** Deszcz meteorytów z panelu działa na łazika symulacji.
@@ -129,8 +129,9 @@ sygnał i przestaje, gdy sygnał niczego już nie zapowiada.
 ## Etap 4. Badania
 
 - [x] **Wzmocnić zagrożenie.** Meteoryt ma pole rażenia: trafienie centralne niszczy łazika, a odłamki odbierają 35
-  punktów kadłuba na sąsiednim polu i 8,75 dwa pola dalej. Część `meteors` badania sprawdza od 1 do 8 meteorytów na
-  krok. Domyślnie zostają 2 na krok (16 na deszcz), bo przy tej gęstości reakcje różnią się najbardziej.
+  punktów kadłuba na sąsiednim polu, 8,75 dwa pola dalej i 3,89 trzy pola dalej. Część `meteors` badania sprawdza
+  od 1 do 8 meteorytów na krok. Domyślnie zostają 2 na krok (16 na deszcz), bo przy tej gęstości reakcje różnią się
+  najbardziej.
 - [x] **Przeżycie przy rosnącej liczbie meteorytów** (`uv run study --parts meteors`, mapy odłożone): wyniki niżej.
 - [ ] **Dodać tryb do pozostałych badań:** `VARIANTS` w `root/analyze.py`, `SWARM_CONDITIONS` i
   `CONDITIONING_CONDITIONS` w `root/study.py`.
@@ -144,7 +145,9 @@ sygnał i przestaje, gdy sygnał niczego już nie zapowiada.
 
 `uv run study --parts meteors -n 200` na mapach odłożonych (ziarna 1000–1199), 9600 symulacji na mapę, 15 grudnia
 2026. Jeden łazik w eksploracji; teren oceniają wszędzie te same reguły fuzzy, a łaziki różnią się tylko reakcją na
-niebo. Przeżycie przy domyślnych 2 meteorytach na krok (16 na deszcz), Mars / Atakama:
+niebo. Liczone jeszcze przy dawnych regułach: schronieniem było też pole przy stromym zboczu, odłamki sięgały 2 pól,
+a łazik `fuzzy` chował się przy każdym znaku według stałej reguły (dziś jej nie ma; reaguje jak „tylko wrodzona”).
+Przeżycie przy domyślnych 2 meteorytach na krok (16 na deszcz), Mars / Atakama:
 
 | Reakcja na niebo | 5 deszczy + 5 fałszywych alarmów | 10 deszczy |
 |---|---|---|
@@ -168,8 +171,9 @@ niebo. Przeżycie przy domyślnych 2 meteorytach na krok (16 na deszcz), Mars / 
 
 1. na znanym terenie tryb łączony przeżywa nie rzadziej niż `fuzzy` i częściej niż `emotional` (bez zdarzeń na niebie
    jedzie dokładnie jak `fuzzy`);
-2. przy niespodziewanych zagrożeniach traci mniej niż `fuzzy` bez reguły o znaku (potwierdzone dla deszczu meteorytów);
-3. po fałszywych alarmach marnuje mniej kroków niż `fuzzy` ze stałą regułą (potwierdzone dla deszczu meteorytów).
+2. przy niespodziewanych zagrożeniach traci mniej niż `fuzzy`, którego reguły nie znają znaku (potwierdzone dla
+   deszczu meteorytów: `fuzzy` reaguje dziś tak jak warunek „tylko wrodzona”);
+3. usunięta: porównywała lęk warunkowy ze stałą regułą o znaku, a `fuzzy` takiej reguły już nie ma.
 
 ## Etap 5. Porządki
 

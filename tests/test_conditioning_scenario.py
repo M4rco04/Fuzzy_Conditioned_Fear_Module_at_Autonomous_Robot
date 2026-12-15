@@ -118,10 +118,15 @@ def test_conditioning_reduces_shower_damage():
     assert better >= 10
 
 
-def test_extinction_saves_time_against_the_fixed_expert_rule():
+def test_the_fuzzy_rover_never_shelters_on_the_sign_alone():
+    """The fuzzy rules know nothing of the sign: the conditioned rover
+    shelters at the false alarms until its fear is extinguished, the fuzzy
+    rover at none of them."""
+
     emotional_model, emotional = scenario()
     fuzzy_model, fuzzy = scenario("fuzzy")
     run(emotional_model, 122)
     run(fuzzy_model, 122)
-    assert fuzzy.false_alarm_shelter_steps > 0
-    assert emotional.false_alarm_shelter_steps < fuzzy.false_alarm_shelter_steps
+    assert emotional.false_alarm_shelter_steps > 0
+    assert fuzzy.false_alarm_shelter_steps == 0
+    assert fuzzy.cue_association() == 0.0
