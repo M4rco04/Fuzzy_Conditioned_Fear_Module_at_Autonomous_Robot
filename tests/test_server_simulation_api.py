@@ -161,6 +161,71 @@ def test_meteor_api_triggers_sky_warning():
         thread.join(timeout=5)
 
 
+def test_a_shower_falls_around_the_rover_the_viewer_follows():
+    from urllib.error import HTTPError
+
+    from config.config import ConditionedFearConfig, MeteorConfig
+
+    server = WebServer(
+        port=0, width=20, height=20, num_rovers=2, seed=17, navigation_mode="emotional",
+        meteor=MeteorConfig(enabled=True, trigger="manual", zone_center="random"),
+        conditioned_fear=ConditionedFearConfig(enabled=True),
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.port}"
+    try:
+        _, before = _request_json(base + "/api/simulation/state")
+        rover = before["rovers"][1]
+        assert rover["sky_response"] == "conditioned"
+        assert rover["sees_shower"] is False
+        assert before["environment"]["response_threshold"] == 0.5
+        assert before["environment"]["slowdown_threshold"] == 0.25
+        assert before["environment"]["impact_radius"] == 2
+        _, warned = _request_json(
+            base + "/api/simulation/meteor", method="POST",
+            payload=json.dumps({"rover_id": rover["rover_id"]}).encode(),
+        )
+        assert warned["environment"]["phase"] == "warning"
+        # The zone lies around the rover where it stood when the sign began.
+        assert warned["environment"]["center"] == list(rover["position"])
+
+        _request_json(base + "/api/simulation/reset", method="POST", payload=b"{}")
+        with pytest.raises(HTTPError) as refused:
+            _request_json(
+                base + "/api/simulation/false-alarm", method="POST",
+                payload=json.dumps({"rover_id": 99}).encode(),
+            )
+        assert refused.value.code == 400
+        assert "no rover 99" in json.loads(refused.value.read().decode("utf-8"))["error"]
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+
+
+def test_the_viewer_starts_with_meteors_on_the_panel_button(monkeypatch):
+    import server.server as module
+
+    seen: dict = {}
+
+    class Recorder:
+        def __init__(self, **kwargs):
+            seen.clear()
+            seen.update(kwargs)
+
+        def serve_forever(self):
+            pass
+
+    monkeypatch.setattr(module, "WebServer", Recorder)
+    module.main(["--rovers", "1"])
+    assert seen["meteor"].enabled and seen["meteor"].trigger == "manual"
+    assert seen["conditioned_fear"].enabled
+    module.main(["--no-meteors"])
+    assert not seen["meteor"].enabled
+    module.main(["--meteors", "--meteor-trigger", "scheduled", "--meteor-schedule", "40"])
+    assert seen["meteor"].trigger == "scheduled" and seen["meteor"].schedule == (40,)
+
+
 def test_api_snapshot_carries_the_conditioned_fear_of_the_sky():
     from config.config import ConditionedFearConfig, MeteorConfig
 

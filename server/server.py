@@ -118,11 +118,13 @@ class TerrainRequestHandler(BaseHTTPRequestHandler):
         try:
             if path == "/api/simulation/step":
                 self._send_json(self.web_server.runtime.step())
-            elif path == "/api/simulation/meteor":
-                self._send_json(self.web_server.runtime.trigger_meteor())
-            elif path == "/api/simulation/false-alarm":
+            elif path in ("/api/simulation/meteor", "/api/simulation/false-alarm"):
+                rover_id = payload.get("rover_id")
                 self._send_json(
-                    self.web_server.runtime.trigger_meteor(false_alarm=True)
+                    self.web_server.runtime.trigger_meteor(
+                        false_alarm=path.endswith("false-alarm"),
+                        rover_id=int(rover_id) if rover_id is not None else None,
+                    )
                 )
             elif path == "/api/simulation/reset":
                 seed = payload.get("seed")
@@ -256,8 +258,9 @@ def main(argv: list[str] | None = None) -> None:
         default="scaffold",
         choices=NAVIGATION_MODES,
         help="Rover algorithm: scaffold (non-scientific walker), online, "
-        "emotional (stress/fear), fuzzy (expert fuzzy rules, no learning) or "
-        "swarm_emotional (fear shared by radio).",
+        "emotional (stress/fear), fuzzy (expert fuzzy rules, no learning), "
+        "swarm_emotional (fear shared by radio) or hybrid (fuzzy rules for the "
+        "terrain, conditioned fear of the sky sign).",
     )
     parser.add_argument("--mission-mode", default="exploration", choices=MISSION_MODES)
     parser.add_argument("--rovers", type=int, default=3)
@@ -290,6 +293,11 @@ def main(argv: list[str] | None = None) -> None:
     )
     add_event_arguments(parser)
     args = parser.parse_args(argv)
+    if args.meteors is None:
+        # The panel button starts a shower in every viewer session; without
+        # --meteors none falls by itself, so the run stays as it was.
+        args.meteors = True
+        args.meteor_trigger = args.meteor_trigger or "manual"
 
     print(
         f"Navigation: {args.navigation_mode} | mission: {args.mission_mode} | "

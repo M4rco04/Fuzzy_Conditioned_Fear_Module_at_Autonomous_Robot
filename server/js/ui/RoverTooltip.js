@@ -12,7 +12,7 @@ function escape(value) {
 const SHELTER_TEXT = {
   seeking: "driving to shelter",
   in_shelter: "in shelter",
-  no_shelter: "no shelter in reach: stopped",
+  no_shelter: "no shelter known nearby: drives on",
 };
 
 function shelterText(data) {

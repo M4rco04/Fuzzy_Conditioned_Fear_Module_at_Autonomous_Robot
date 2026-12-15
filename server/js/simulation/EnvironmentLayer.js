@@ -4,17 +4,28 @@
  * The simulation decides everything; this layer only draws it:
  *   - warning sign (phase "warning"): the sky turns to the sign colour with
  *     flashes on the horizon and a low rumble (camera shake),
- *   - impacts (snapshot.environment.impacts): one bolide of the existing
- *     MeteorShower animation per impact, landing on the simulated cell.
+ *   - impacts (snapshot.environment.impacts): one bolide of the
+ *     MeteorShower animation per impact, landing on the simulated cell,
+ *   - the impact field when it lands: the cell hit (a rover there is
+ *     destroyed) and the rings of cells the fragments reach, up to
+ *     `impact_radius` (MeteorConfig.hull_damage).
  * No random background bolides: every meteor on screen is a simulated one.
- * A separate MeteorShower instance is used, so stopping a scripted hazard
- * scenario (HazardDirector.stop) does not clear the simulation's craters.
  */
 import * as THREE from "three";
+import { cellsWithin } from "../core/HexGrid.js";
 import { EffectPool, GroundSampler, randRange } from "../hazards/HazardFx.js";
 import { MeteorShower } from "../hazards/MeteorShower.js";
 
 const SIGN_FLASH_COLOR = 0xcfe0ff;
+// Impact field by distance from the cell hit: the hit itself (destroys a
+// rover in the open), next to it (35 hull), two cells away (8.75 hull).
+const FIELD_STYLE = [
+  { color: 0xff3b2f, opacity: 0.8 },
+  { color: 0xff8c42, opacity: 0.5 },
+  { color: 0xffd166, opacity: 0.32 },
+];
+const FIELD_LIFE = 1.8;
+const FIELD_LIFT = 0.05;
 
 export class EnvironmentLayer {
   /**
@@ -32,6 +43,7 @@ export class EnvironmentLayer {
     this.meteors = null;
     this._meteorHooks = {
       shake: (amount) => this.view.shake?.(amount),
+      onImpact: (meteor) => this._showField(meteor.tag),
     };
     // Background colour this layer wrote last; anything else in the scene
     // background was written by someone else (e.g. the storm scenario).
@@ -81,9 +93,53 @@ export class EnvironmentLayer {
     }
     // The bolide lands before the next snapshot arrives.
     const flightTime = Math.max(0.25, Math.min(1.2, (0.9 * durationMs) / 1000));
+    const radius = Number(env.impact_radius ?? 2);
     for (const impact of env.impacts ?? []) {
       const target = this.ground.toWorld(impact.position[0], impact.position[1]);
-      this.meteors.launch(target, { flightTime, size: impact.power ?? 0.2 });
+      this.meteors.launch(target, {
+        flightTime,
+        size: impact.power ?? 0.2,
+        tag: { cell: impact.position, radius },
+      });
+    }
+  }
+
+  /** The cell hit and the rings of cells its fragments reach, fading out. */
+  _showField(tag) {
+    if (!tag || !Array.isArray(tag.cell) || !this.effects) {
+      return;
+    }
+    const rings = new Map();
+    for (const { cell, distance } of cellsWithin(tag.cell, tag.radius, this.view.terrain)) {
+      if (!rings.has(distance)) {
+        rings.set(distance, []);
+      }
+      rings.get(distance).push(cell);
+    }
+    const matrix = new THREE.Matrix4();
+    for (const [distance, cells] of rings) {
+      const style = FIELD_STYLE[Math.min(distance, FIELD_STYLE.length - 1)];
+      const mesh = new THREE.InstancedMesh(
+        new THREE.CircleGeometry(0.46, 6).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({
+          color: style.color,
+          transparent: true,
+          opacity: style.opacity,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+        cells.length,
+      );
+      cells.forEach(([x, y], index) => {
+        const world = this.ground.toWorld(x, y);
+        matrix.makeTranslation(world.x, world.y + FIELD_LIFT, world.z);
+        mesh.setMatrixAt(index, matrix);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.renderOrder = 3;
+      this.effects.add(mesh, FIELD_LIFE, (object, t) => {
+        object.material.opacity = style.opacity * (1 - t) * (1 - t);
+      });
     }
   }
 

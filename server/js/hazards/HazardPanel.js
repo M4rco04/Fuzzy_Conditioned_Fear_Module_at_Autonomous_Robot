@@ -1,70 +1,94 @@
 /**
- * Panel for launching hazard scenarios and watching the rover's reaction
- * pass through the information-metabolism levels (logical / emotional /
- * biological) of Bielecki (2014).
+ * Hazard panel. Two kinds of hazards:
+ *
+ *   - the meteor shower happens in the simulation: the buttons start one
+ *     (or only its sign in the sky) around the rover selected in the
+ *     simulation panel, which reacts as its navigation mode makes it react;
+ *   - the dust storm, the ravine edge and the rock avalanche are
+ *     demonstrations with a separate rover (HazardDirector.js).
+ *
+ * The panel shows the three parts of conditioned fear for the rover in view
+ * (Bielecki et al. 2017, Bielecki & Bielecki 2025): short-term memory (what
+ * it senses now), fear memory (how strongly that is associated with danger)
+ * and the response.
  */
-import { AUTOMATIZATION_THRESHOLD, CONTROL_MODES } from "./ReflexController.js";
 import { SCENARIOS } from "./HazardDirector.js";
+import { meteorHud, meteorLog } from "../simulation/MeteorReport.js";
 
-const LEVEL_ROWS = [
-  { key: "logical", label: "Logical", hint: "cognitive module" },
-  { key: "emotional", label: "Emotional", hint: "fear / stress" },
-  { key: "biological", label: "Biological", hint: "reflexive module" },
-];
-
-/** Which IM levels take part in a reaction of a given level. */
-const LEVEL_PATHS = {
-  cognitive: ["logical", "emotional", "biological"],
-  partial: ["logical", "emotional", "biological"],
-  conditioned: ["biological"],
-  unconditioned: ["biological"],
+const FEAR_MODES = {
+  on: { label: "Conditioned fear", hint: "The first accident hurts the rover and teaches it the signs before it; next time it withdraws in time." },
+  off: { label: "No fear (control)", hint: "The same accidents, but nothing is learnt: the fourth one destroys the rover." },
 };
 
 export class HazardPanel {
   /**
-   * @param {import("./HazardDirector.js").HazardDirector} director
+   * @param {import("./HazardDirector.js").HazardDirector} director Demonstrations.
+   * @param {import("../simulation/SimulationClient.js").SimulationClient | null} simulation
+   *   Live simulation (null in map-only mode).
    */
-  constructor(director) {
+  constructor(director, simulation = null) {
     this.director = director;
+    this.simulation = simulation;
+    // What the HUD shows: "demo" or "simulation".
+    this.view = null;
+    this.snapshot = null;
+    this.loggedStep = Infinity;
     this.element = document.createElement("aside");
     this.element.className = "hazard-panel";
-    this.element.setAttribute("aria-label", "Hazard scenarios");
-    const buttons = Object.entries(SCENARIOS)
+    this.element.setAttribute("aria-label", "Hazards and conditioned fear");
+    const demos = Object.entries(SCENARIOS)
       .map(([id, scenario]) => `<button type="button" data-scenario="${id}">${scenario.title}</button>`)
       .join("");
-    const modes = Object.entries(CONTROL_MODES)
+    const modes = Object.entries(FEAR_MODES)
       .map(([id, mode]) => `<option value="${id}">${mode.label}</option>`)
       .join("");
     this.element.innerHTML = `
       <header class="hazard-header">
-        <span class="simulation-eyebrow">HAZARD SCENARIOS · REFLEX MODEL</span>
+        <span class="simulation-eyebrow">HAZARDS · CONDITIONED FEAR</span>
         <button type="button" class="hazard-collapse" data-action="collapse" aria-label="Collapse panel">–</button>
       </header>
       <div class="hazard-body">
-        <div class="hazard-buttons">${buttons}</div>
-        <div class="hazard-row">
-          <label class="hazard-mode">Control
-            <select data-mode aria-label="Rover control mode">${modes}</select>
-          </label>
-          <button type="button" data-action="ravine">Carve ravine</button>
-          <button type="button" data-action="stop">Stop</button>
-          <button type="button" data-action="reset">Reset</button>
-        </div>
-        <p class="hazard-mode-hint" data-mode-hint></p>
+        <section class="hazard-group" data-simulation-group>
+          <h3>In the simulation <em data-target></em></h3>
+          <div class="hazard-buttons">
+            <button type="button" data-action="meteor">Meteor shower</button>
+            <button type="button" data-action="false-alarm">Sign only (false alarm)</button>
+          </div>
+          <p class="hazard-note" data-simulation-note></p>
+        </section>
+        <section class="hazard-group">
+          <h3>Demonstrations <em>separate rover, display only</em></h3>
+          <div class="hazard-buttons">${demos}</div>
+          <div class="hazard-row">
+            <label class="hazard-mode">Rover
+              <select data-mode aria-label="Demonstration rover">${modes}</select>
+            </label>
+            <button type="button" data-action="ravine">Carve ravine</button>
+            <button type="button" data-action="stop">Stop</button>
+            <button type="button" data-action="reset">Reset</button>
+          </div>
+          <p class="hazard-note" data-mode-hint></p>
+        </section>
         <section class="hazard-hud" data-hud hidden>
           <strong data-title></strong>
           <p class="hazard-summary" data-summary></p>
-          <p class="hazard-stimulus" data-stimulus></p>
-          <div class="hazard-levels">
-            ${LEVEL_ROWS.map((row) => `
-              <div class="hazard-level" data-level="${row.key}">
-                <span>${row.label}</span><em>${row.hint}</em>
-              </div>`).join("")}
-          </div>
-          <div class="hazard-timing">
-            <span class="hazard-timing-label">reaction</span>
-            <i class="hazard-track"><b data-latency></b><u data-window></u></i>
-            <em data-timing-text></em>
+          <div class="hazard-fear-rows">
+            <div class="hazard-fear-row" data-row="memory">
+              <span>Short-term memory</span><em data-memory></em>
+            </div>
+            <div class="hazard-fear-row" data-row="fear">
+              <span>Fear memory</span>
+              <i class="hazard-track"><b data-fear-bar></b><u data-fear-threshold></u></i>
+              <em data-fear-text></em>
+            </div>
+            <div class="hazard-fear-row" data-row="response">
+              <span>Response</span><em data-response></em>
+            </div>
+            <div class="hazard-fear-row" data-row="hull">
+              <span>Hull</span>
+              <i class="hazard-track"><b data-hull-bar></b></i>
+              <em data-hull-text></em>
+            </div>
           </div>
           <p class="hazard-outcome" data-outcome></p>
         </section>
@@ -75,16 +99,21 @@ export class HazardPanel {
     document.body.appendChild(this.element);
 
     this.element.querySelectorAll("[data-scenario]").forEach((button) => {
-      button.addEventListener("click", () => director.play(button.dataset.scenario));
+      button.addEventListener("click", () => {
+        this.view = "demo";
+        director.play(button.dataset.scenario);
+      });
     });
     const select = this.element.querySelector("[data-mode]");
-    select.addEventListener("change", () => director.reflex.setMode(select.value));
+    select.addEventListener("change", () => director.fear.setEnabled(select.value === "on"));
     this.element.querySelector('[data-action="ravine"]').addEventListener("click", () => director.toggleRavine());
     this.element.querySelector('[data-action="stop"]').addEventListener("click", () => director.stop());
     this.element.querySelector('[data-action="reset"]').addEventListener("click", () => {
       director.resetAll();
       this.element.querySelector("[data-log]").innerHTML = "";
     });
+    this.element.querySelector('[data-action="meteor"]').addEventListener("click", () => this._startSkyEvent(false));
+    this.element.querySelector('[data-action="false-alarm"]').addEventListener("click", () => this._startSkyEvent(true));
     this.element.querySelector('[data-action="collapse"]').addEventListener("click", (event) => {
       const collapsed = this.element.classList.toggle("collapsed");
       event.currentTarget.textContent = collapsed ? "+" : "–";
@@ -92,91 +121,177 @@ export class HazardPanel {
 
     director.onChange((event) => {
       if (event.type === "hud") {
-        this._renderHud(event.hud);
+        if (this.view === "demo") {
+          this._renderHud(event.hud.scenario ? event.hud : null);
+        }
+        this._renderButtons();
       } else if (event.type === "log") {
-        this._appendLog(event);
+        this._appendLog(event.text, event.tone, `${event.time.toFixed(1)}s`);
       }
     });
-    director.reflex.onChange(() => this._renderCounters());
+    director.fear.onChange(() => this._renderCounters());
+    if (simulation) {
+      simulation.onSnapshot((snapshot) => this._onSnapshot(snapshot));
+    } else {
+      this.element.querySelector("[data-simulation-group]").hidden = true;
+    }
     this._renderCounters();
-    this._renderMode();
+    this._renderButtons();
   }
 
-  _renderMode() {
-    const mode = this.director.reflex.mode;
-    this.element.querySelector("[data-mode-hint]").textContent = CONTROL_MODES[mode].description;
+  // ------------------------------------------------------------------
+  // Meteor shower in the simulation
+  // ------------------------------------------------------------------
+  async _startSkyEvent(falseAlarm) {
+    const simulation = this.simulation;
+    const roverId = simulation?.selectedId;
+    if (roverId == null) {
+      return;
+    }
+    // The demonstration rover leaves the stage; the camera follows the
+    // simulated rover the shower falls around.
+    this.director.stop();
+    this.view = "simulation";
+    simulation.focus(roverId);
+    const step = this.snapshot?.step ?? 0;
+    this.loggedStep = step;
+    this._appendLog(
+      falseAlarm ? `Sign only, around rover R${roverId}.` : `Meteor shower around rover R${roverId}.`,
+      "title",
+      `s${step}`,
+    );
+    const error = await simulation.triggerMeteor(
+      falseAlarm ? "/api/simulation/false-alarm" : "/api/simulation/meteor",
+      roverId,
+    );
+    if (error) {
+      this._appendLog(`Not started: ${error}`, "bad", `s${step}`);
+      return;
+    }
+    simulation.play();
   }
 
+  _onSnapshot(snapshot) {
+    if (this.snapshot && snapshot.step < this.snapshot.step) {
+      // The simulation was reset.
+      this.loggedStep = snapshot.step;
+    }
+    this.snapshot = snapshot;
+    this._renderButtons();
+    const env = snapshot.environment ?? {};
+    const demoRunning = this.view === "demo" && this.director.scenario;
+    if (env.enabled && env.phase !== "idle" && this.view !== "simulation" && !demoRunning) {
+      // A shower that started by itself (random or scheduled trigger).
+      this.view = "simulation";
+      this.loggedStep = Math.min(this.loggedStep, snapshot.step - 1);
+    }
+    if (this.view !== "simulation") {
+      return;
+    }
+    const roverId = this.simulation.selectedId;
+    this._renderHud(meteorHud(snapshot, roverId));
+    for (const line of meteorLog(snapshot.events, roverId, this.loggedStep)) {
+      this._appendLog(line.text, line.tone, `s${line.step}`);
+    }
+    this.loggedStep = Math.max(this.loggedStep, snapshot.step);
+  }
+
+  _renderButtons() {
+    if (!this.simulation) {
+      return;
+    }
+    const snapshot = this.snapshot;
+    const env = snapshot?.environment ?? {};
+    const roverId = this.simulation.selectedId;
+    let reason = "";
+    if (!snapshot) {
+      reason = "Waiting for the simulation…";
+    } else if (!env.enabled) {
+      reason = "Meteor showers are off: the server was started with --no-meteors.";
+    } else if (!snapshot.running) {
+      reason = "The mission is over: press Reset in the simulation panel.";
+    } else if (env.phase !== "idle") {
+      reason = `A sky event is under way (${env.phase}).`;
+    }
+    for (const action of ["meteor", "false-alarm"]) {
+      const button = this.element.querySelector(`[data-action="${action}"]`);
+      button.disabled = Boolean(reason) || roverId == null;
+      button.title = reason;
+    }
+    this.element.querySelector("[data-target]").textContent = roverId == null ? "" : `around rover R${roverId}`;
+    const impact = env.impact_radius ?? 2;
+    this.element.querySelector("[data-simulation-note]").textContent = reason
+      || `A hit on the rover's cell destroys it; fragments reach ${impact} cells around the impact. `
+      + "A shelter (safe ground next to rocks or a steep wall) takes most of a hit.";
+  }
+
+  // ------------------------------------------------------------------
+  // Rendering
+  // ------------------------------------------------------------------
   _renderCounters() {
-    this._renderMode();
-    const reflex = this.director.reflex;
+    const fear = this.director.fear;
+    this.element.querySelector("[data-mode]").value = fear.enabled ? "on" : "off";
+    this.element.querySelector("[data-mode-hint]").textContent = FEAR_MODES[fear.enabled ? "on" : "off"].hint;
     const container = this.element.querySelector("[data-counters]");
-    container.innerHTML = Object.values(SCENARIOS)
-      .map((scenario) => {
-        const count = reflex.count(scenario.hazard);
-        const level = reflex.peek(scenario.hazard);
-        const filled = Math.min(count, AUTOMATIZATION_THRESHOLD);
-        const pips = Array.from({ length: AUTOMATIZATION_THRESHOLD }, (_, index) => `<i class="${index < filled ? "on" : ""}"></i>`).join("");
-        return `<span class="hazard-counter" title="Next reaction: ${level.label}">
-          <b>${scenario.hazard}</b><span class="hazard-pips">${pips}</span><em data-level="${level.key}">${level.key}</em>
+    const chips = Object.values(SCENARIOS).map((scenario) => {
+      const value = fear.fearOf(scenario.hazard);
+      return `<span class="hazard-counter" data-acts="${fear.recognises(scenario.hazard) ? 1 : 0}" title="Fear of the signs before: ${scenario.pattern}">
+          <b>${scenario.hazard}</b><em>fear ${value.toFixed(2)}</em>
         </span>`;
-      })
-      .join("");
+    });
+    chips.push(`<span class="hazard-counter"><b>demo hull</b><em>${Math.round(fear.hull)}%</em></span>`);
+    container.innerHTML = chips.join("");
   }
 
+  /**
+   * @param {object|null} hud {title, summary, memory, fear, response, hull, outcome}
+   */
   _renderHud(hud) {
     const section = this.element.querySelector("[data-hud]");
-    this.element.querySelector('[data-action="ravine"]').textContent = this.director.ravine.active ? "Fill ravine" : "Carve ravine";
-    if (!hud.scenario) {
+    if (!hud) {
       section.hidden = true;
       return;
     }
     section.hidden = false;
+    section.dataset.source = hud.source ?? "";
     section.querySelector("[data-title]").textContent = hud.title ?? "";
     section.querySelector("[data-summary]").textContent = hud.summary ?? "";
-    section.querySelector("[data-stimulus]").textContent = hud.stimulus
-      ? `Stimulus: ${hud.stimulus}`
-      : `Next reaction: ${hud.nextLevel ?? "—"}`;
+    const memory = section.querySelector('[data-row="memory"]');
+    memory.classList.toggle("active", Boolean(hud.memory?.active));
+    section.querySelector("[data-memory]").textContent = hud.memory?.text ?? "—";
 
-    const active = new Set(hud.level ? LEVEL_PATHS[hud.level] : []);
-    const emotionalWeight = Math.min(1, (hud.stress ?? 0) / 100);
-    section.querySelectorAll("[data-level]").forEach((row) => {
-      const key = row.dataset.level;
-      row.classList.toggle("active", active.has(key) && hud.phase !== "done");
-      row.classList.toggle("used", active.has(key) && hud.phase === "done");
-      if (key === "emotional") {
-        row.style.setProperty("--stress", emotionalWeight.toFixed(2));
-      }
-    });
+    const fear = hud.fear ?? { value: 0, threshold: 0.5, text: "—" };
+    const fearBar = section.querySelector("[data-fear-bar]");
+    fearBar.style.width = `${Math.max(0, Math.min(1, fear.value)) * 100}%`;
+    fearBar.dataset.acts = fear.value >= fear.threshold ? "1" : "0";
+    section.querySelector("[data-fear-threshold]").style.left = `${fear.threshold * 100}%`;
+    section.querySelector("[data-fear-text]").textContent = fear.text ?? fear.value.toFixed(2);
 
-    const latencyBar = section.querySelector("[data-latency]");
-    const windowMark = section.querySelector("[data-window]");
-    const text = section.querySelector("[data-timing-text]");
-    if (hud.latency != null && hud.window != null) {
-      const scale = Math.max(hud.latency, hud.window) * 1.15;
-      latencyBar.style.width = `${(hud.latency / scale) * 100}%`;
-      latencyBar.dataset.ok = hud.latency < hud.window ? "1" : "0";
-      windowMark.style.left = `${(hud.window / scale) * 100}%`;
-      windowMark.hidden = false;
-      text.textContent = `${hud.latency.toFixed(2)} s / ${hud.window.toFixed(2)} s`;
-    } else {
-      latencyBar.style.width = "0%";
-      windowMark.hidden = true;
-      text.textContent = "—";
-    }
+    const response = section.querySelector('[data-row="response"]');
+    response.dataset.tone = hud.response?.tone ?? "info";
+    section.querySelector("[data-response]").textContent = hud.response?.text ?? "—";
+
+    const hull = Math.max(0, Math.min(100, Number(hud.hull ?? 100)));
+    const hullBar = section.querySelector("[data-hull-bar]");
+    hullBar.style.width = `${hull}%`;
+    hullBar.dataset.level = hull > 50 ? "ok" : hull > 25 ? "warn" : "bad";
+    const hits = hud.hits ? ` · hits ${hud.hits}` : "";
+    section.querySelector("[data-hull-text]").textContent = `${hull.toFixed(0)}%${hits}`;
+
     const outcome = section.querySelector("[data-outcome]");
-    outcome.textContent = hud.outcomeText && hud.phase === "done" ? hud.outcomeText : "";
-    outcome.dataset.outcome = hud.outcome ?? "";
+    outcome.textContent = hud.outcome?.text ?? "";
+    outcome.dataset.outcome = hud.outcome?.tone ?? "";
   }
 
-  _appendLog({ text, tone, time }) {
+  _appendLog(text, tone, label) {
     const list = this.element.querySelector("[data-log]");
     const item = document.createElement("li");
     item.dataset.tone = tone;
-    item.innerHTML = `<time>${time.toFixed(1)}s</time><span></span>`;
+    item.innerHTML = "<time></time><span></span>";
+    item.querySelector("time").textContent = label;
     item.querySelector("span").textContent = text;
     list.prepend(item);
-    while (list.children.length > 40) {
+    while (list.children.length > 60) {
       list.lastChild.remove();
     }
   }

@@ -1,6 +1,13 @@
 /**
  * Telemetry and playback panel for the live rover simulation.
  */
+const LOSS_TEXT = {
+  meteor: "meteorite",
+  hull: "hull",
+  wheels: "wheels",
+  battery: "battery",
+};
+
 export class SimulationPanel {
   /**
    * @param {{onToggle: Function, onStep: Function, onReset: Function, onSpeed: Function, onSelect: Function}} callbacks
@@ -28,8 +35,6 @@ export class SimulationPanel {
         <button type="button" data-action="step" aria-label="Advance one simulation step">Step</button>
         <button type="button" data-action="reset" aria-label="Reset simulation">Reset</button>
         <button type="button" data-action="view" aria-label="Show the whole terrain">View</button>
-        <button type="button" data-action="meteor" aria-label="Start a meteor shower in the simulation" hidden>Sim: meteor shower</button>
-        <button type="button" data-action="false-alarm" aria-label="Show the warning sign without a shower in the simulation" hidden>Sim: false alarm</button>
         <label class="simulation-shelters" data-shelters hidden title="Cells that shelter a rover from meteors (safe ground next to boulders or a steep wall)">
           <input type="checkbox" checked aria-label="Show shelters"> Shelters
         </label>
@@ -65,12 +70,6 @@ export class SimulationPanel {
     });
     this.element.querySelector('[data-action="view"]').addEventListener("click", () => {
       this.callbacks.onView?.();
-    });
-    this.element.querySelector('[data-action="meteor"]').addEventListener("click", () => {
-      this.callbacks.onMeteor?.();
-    });
-    this.element.querySelector('[data-action="false-alarm"]').addEventListener("click", () => {
-      this.callbacks.onFalseAlarm?.();
     });
     this.element.querySelector("[data-shelters] input").addEventListener("change", (event) => {
       this.callbacks.onShelters?.(event.target.checked);
@@ -111,17 +110,9 @@ export class SimulationPanel {
     this.element.querySelector("[data-termination]").textContent =
       snapshot.termination_reason ?? "";
 
+    // Meteor showers are started from the hazard panel (HazardPanel.js).
     const env = snapshot.environment ?? {};
     const sky = this.element.querySelector("[data-sky]");
-    for (const action of ["meteor", "false-alarm"]) {
-      const button = this.element.querySelector(`[data-action="${action}"]`);
-      button.hidden = !env.enabled;
-      // One sky event at a time: the server refuses a trigger while one is
-      // under way (warning, shower or cooldown).
-      const busy = Boolean(env.enabled) && env.phase !== "idle";
-      button.disabled = !snapshot.running || busy;
-      button.title = busy ? `sky event under way (${env.phase})` : "";
-    }
     sky.hidden = !env.enabled;
     this.element.querySelector("[data-shelters]").hidden = !env.enabled;
     if (env.enabled) {
@@ -191,7 +182,9 @@ export class SimulationPanel {
   }
 
   _updateRow(row, rover) {
-    row.status.textContent = rover.mission_status;
+    // A lost rover says why (destroyed by a meteorite, wheels worn out...).
+    const lost = rover.loss_cause && rover.loss_cause !== "overturned";
+    row.status.textContent = lost ? `lost: ${LOSS_TEXT[rover.loss_cause] ?? rover.loss_cause}` : rover.mission_status;
     row.status.dataset.status = rover.mission_status;
     row.fear.textContent = `fear ${rover.fear_records}`;
     const battery = Number(rover.battery ?? 0);
