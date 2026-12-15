@@ -164,6 +164,8 @@ def _run_one(task: tuple[SimulationConfig, str, str, int, str, int]) -> dict[str
             meteor_showers=int(metrics["meteor_showers"]),
             meteor_false_alarms=int(metrics["meteor_false_alarms"]),
             meteor_hits=int(metrics["meteor_hits"]),
+            central_meteor_hits=int(metrics["central_meteor_hits"]),
+            lost_to_meteors=int(metrics["lost_to_meteors"]),
             meteor_damage=float(metrics["meteor_damage"]),
             damage_during_shower=float(metrics["damage_during_shower"]),
             exposed_shower_steps=int(metrics["exposed_shower_steps"]),
