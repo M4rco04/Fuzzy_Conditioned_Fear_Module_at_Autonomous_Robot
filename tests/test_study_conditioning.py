@@ -23,9 +23,13 @@ def test_conditioning_is_a_study_part_on_request_only():
     by_condition = {task[1]: task for task in tasks}
     learner = by_condition[study.CONDITIONED][3]
     assert learner.meteor.enabled and learner.conditioned_fear.enabled
-    control = by_condition[study.INNATE][3]
+    control = by_condition[study.NO_CONDITIONING][3]
     assert control.meteor.enabled and not control.conditioned_fear.enabled
     assert control.meteor == learner.meteor  # same showers for both
+    # The fuzzy terrain rules with the same fear of the sky.
+    hybrid = by_condition[study.HYBRID_SKY]
+    assert hybrid[5] == "hybrid" and hybrid[3].conditioned_fear.enabled
+    assert hybrid[3].meteor == learner.meteor
 
 
 def test_other_parts_get_no_meteors():
@@ -202,10 +206,8 @@ def test_meteors_is_a_study_part_on_request_only():
     modes = {name: task[5] for name, task in by_condition.items()}
     # The same fuzzy terrain rules everywhere: the hybrid rover is the fuzzy
     # one with a learnt sky response.
-    assert modes == {study.NO_SKY_RESPONSE: "hybrid", study.INNATE_RESPONSE: "hybrid",
-                     study.CONDITIONED_FEAR: "hybrid"}
-    assert not fear[study.NO_SKY_RESPONSE].innate_response
-    assert fear[study.INNATE_RESPONSE].innate_response and not fear[study.INNATE_RESPONSE].enabled
+    assert modes == {study.NO_SKY_RESPONSE: "hybrid", study.CONDITIONED_FEAR: "hybrid"}
+    assert not fear[study.NO_SKY_RESPONSE].enabled
     assert fear[study.CONDITIONED_FEAR].enabled
 
 
@@ -230,7 +232,6 @@ def test_meteor_tables_tests_report_and_figure(tmp_path):
             # survive.
             dies = seed % 2 == 0 or value == 4.0
             rows.append(_meteor_episode(study.NO_SKY_RESPONSE, value, seed, int(not dies), int(dies), 6.0))
-            rows.append(_meteor_episode(study.INNATE_RESPONSE, value, seed, 1, 0, 2.5))
             rows.append(_meteor_episode(study.CONDITIONED_FEAR, value, seed, 1, 0, 2.0))
     # The other protocol: everybody survives.
     rows += [_meteor_episode(c, 1.0, s, 1, 0, 1.0, protocol="5 showers + 5 false alarms")
@@ -245,11 +246,11 @@ def test_meteor_tables_tests_report_and_figure(tmp_path):
     tests = study.meteor_tests(frame)
     # Per protocol: every number of meteorites plus the mean over all of them.
     assert len(tests) == (2 + 1) * len(study.METEOR_COMPARISONS) + (1 + 1) * len(study.METEOR_COMPARISONS)
-    innate = f"{study.INNATE_RESPONSE} vs {study.NO_SKY_RESPONSE}"
-    first = tests[(tests.protocol == ten) & (tests.meteorites_per_step == "4") & (tests.comparison == innate)]
+    effect = f"{study.CONDITIONED_FEAR} vs {study.NO_SKY_RESPONSE}"
+    first = tests[(tests.protocol == ten) & (tests.meteorites_per_step == "4") & (tests.comparison == effect)]
     assert first["difference"].iloc[0] == 1.0 and first["pairs"].iloc[0] == 6
     assert first["method"].iloc[0] == "McNemar (exact)"
-    pooled = tests[(tests.protocol == ten) & (tests.meteorites_per_step == "mean of all") & (tests.comparison == innate)]
+    pooled = tests[(tests.protocol == ten) & (tests.meteorites_per_step == "mean of all") & (tests.comparison == effect)]
     assert pooled["method"].iloc[0] == "Wilcoxon" and pooled["difference"].iloc[0] == 0.75
     assert "p_holm" in tests
 

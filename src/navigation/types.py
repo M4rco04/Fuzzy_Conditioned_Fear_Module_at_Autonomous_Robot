@@ -64,6 +64,13 @@ class Observation:
     sky_changed: bool = False
     shower_active: bool = False
     cue_fear: float = 0.0
+    # Lightning comes down within reach (kept until the storm ends); rocks
+    # fall within reach; the edge breaks off within reach; the strongest fear
+    # a ground signal (tremor, tilt) raises now.
+    storm_active: bool = False
+    rockfall_active: bool = False
+    collapse_active: bool = False
+    ground_fear: float = 0.0
 
 
 @dataclass(frozen=True)

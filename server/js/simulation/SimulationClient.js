@@ -116,18 +116,35 @@ export class SimulationClient {
    * the rover `roverId`. Returns null, or the reason the server refused.
    */
   async triggerMeteor(url, roverId = null) {
+    const body = roverId == null ? {} : { rover_id: roverId };
+    return this._trigger(url, body, "Meteor trigger");
+  }
+
+  /**
+   * Starts the warning of a hazard ("meteor", "storm", "rockfall" or
+   * "collapse"), with or without its danger, around the rover `roverId`.
+   * Returns null, or the reason the server refused.
+   */
+  async triggerHazard(kind, roverId = null, falseAlarm = false) {
+    const body = { kind, false_alarm: Boolean(falseAlarm) };
+    if (roverId != null) {
+      body.rover_id = roverId;
+    }
+    return this._trigger("/api/simulation/hazard", body, "Hazard trigger");
+  }
+
+  async _trigger(url, payload, label) {
     // Never in parallel with a playback step: wait for the step in flight.
     while (this.busy) {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
     this.busy = true;
     try {
-      const body = JSON.stringify(roverId == null ? {} : { rover_id: roverId });
-      const snapshot = await this._request(url, { method: "POST", body });
+      const snapshot = await this._request(url, { method: "POST", body: JSON.stringify(payload) });
       this._apply(snapshot);
       return null;
     } catch (error) {
-      this.panel.setError(`Meteor trigger failed: ${error.message}`);
+      this.panel.setError(`${label} failed: ${error.message}`);
       return error.message;
     } finally {
       this.busy = false;

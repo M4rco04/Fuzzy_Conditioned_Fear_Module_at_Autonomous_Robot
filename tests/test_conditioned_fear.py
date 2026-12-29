@@ -159,10 +159,14 @@ def test_the_association_has_its_own_slower_decay():
     rover.learn_cue(SIGN, paired=True, one_act=1.0)
     model.step_count += 100
     assert rover.cue_association(SIGN) == pytest.approx(math.exp(-0.1), abs=1e-9)
-    # Terrain fears keep fear_decay.
+    # Terrain fears keep fear_decay, slowed down for strong fears
+    # (fear_persistence); the association fades plainly exponentially.
     rover.learn_fear(rover.current_signature(), intensity=1.0, source="self")
     model.step_count += 100
-    assert rover.fear_intensity(rover.current_signature()) == pytest.approx(math.exp(-1.0), abs=1e-6)
+    fade, persistence = math.exp(-1.0), model.config.fear_persistence
+    expected = fade / (1.0 - persistence + persistence * fade)
+    assert rover.fear_intensity(rover.current_signature()) == pytest.approx(expected, abs=1e-6)
+    assert expected > math.exp(-1.0)
 
 
 @pytest.mark.parametrize(

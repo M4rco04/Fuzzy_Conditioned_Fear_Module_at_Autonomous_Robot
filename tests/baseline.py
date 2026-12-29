@@ -4,6 +4,9 @@ Recorded before the meteor and conditioned-fear extension, and again when the
 rover stopped charging next to a dust storm while its battery covers the way
 out (``solar_reserve``, ``src/navigation/energy.py``). That rule changed only
 the runs in which the time spent charging changed; the others stayed equal.
+Recorded again when strong fears of the terrain came to fade slower
+(``fear_persistence`` = 0.8, 18 December 2026): only ``swarm_emotional/1``
+changed; with ``fear_persistence`` = 0 every run equals the previous record.
 
 ``python -m tests.baseline`` rewrites ``tests/data/baseline_metrics.json``;
 run it only on a commit whose behaviour is the reference.

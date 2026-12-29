@@ -5,6 +5,9 @@ Variants:
   * Anxiety mechanism  - ``emotional``,       1 rover, conditioned anxiety
   * Rover swarm        - ``swarm_emotional``, 3 rovers, anxiety shared by radio
   * Fuzzy rules        - ``fuzzy``,           1 rover, expert rules, no learning
+  * Hybrid             - ``hybrid``,          1 rover, expert rules + fear of
+                                               sudden hazards (none here, so it
+                                               drives as the fuzzy rover)
 
 Tests:
   1. exploration      - how much terrain is discovered and how many rovers survive,
@@ -29,7 +32,13 @@ import pandas as pd
 
 from config.config import DEFAULT_CELL_M, MAP_SOURCES, HomeostatConfig, SimulationConfig
 from src.analytics.benchmark import rate_interval, wilson_interval
-from src.analytics.metrics import collect_episode_metrics, collect_rover_metrics
+from src.analytics.metrics import (
+    WARNING_SIGNALS,
+    collect_episode_metrics,
+    collect_rover_metrics,
+    hazard_episode_measures,
+    signal_trials,
+)
 from src.model.model import MarsSimulation
 
 VARIANTS: tuple[tuple[str, str, int], ...] = (
@@ -37,6 +46,7 @@ VARIANTS: tuple[tuple[str, str, int], ...] = (
     ("Anxiety mechanism", "emotional", 1),
     ("Rover swarm", "swarm_emotional", 3),
     ("Fuzzy rules", "fuzzy", 1),
+    ("Hybrid", "hybrid", 1),
 )
 VARIANT_NAMES = [name for name, _, _ in VARIANTS]
 TESTS: dict[str, str] = {
@@ -70,6 +80,23 @@ def _map_text(args: argparse.Namespace) -> str:
     return f"terrain: **{title}**, a window of {size} per seed ({seed_text})"
 
 
+def _signal_associations(model: MarsSimulation, operational: list) -> dict[str, float]:
+    """Mean association of each warning signal over the operational rovers
+    (NaN when none is: a destroyed rover keeps its last value)."""
+
+    if not operational:
+        return dict.fromkeys(WARNING_SIGNALS, float("nan"))
+    meteor = tuple(model.config.meteor.sky_signature)
+    storm = tuple(model.config.storm.sky_signature)
+    count = len(operational)
+    return {
+        "sky_sign": sum(r.cue_association(meteor) for r in operational) / count,
+        "storm_sky": sum(r.cue_association(storm) for r in operational) / count,
+        "tremor": sum(r.ground_association("tremor") for r in operational) / count,
+        "tilt": sum(r.ground_association("tilt") for r in operational) / count,
+    }
+
+
 def _run_one(task: tuple[SimulationConfig, str, str, int, str, int]) -> dict[str, Any]:
     config, variant, navigation_mode, rovers, test, seed = task
     model = MarsSimulation(
@@ -94,6 +121,15 @@ def _run_one(task: tuple[SimulationConfig, str, str, int, str, int]) -> dict[str
     shower_damage_curve: list[float] = []
     false_alarm_shelter_curve: list[int] = []
     operational_curve: list[int] = []
+    # Association of each warning signal after each step (with conditioned
+    # fear on).
+    conditioned = bool(model.config.conditioned_fear.enabled)
+    signal_curves: dict[str, list[float]] = (
+        {name: [] for name in WARNING_SIGNALS} if conditioned else {}
+    )
+    # Mean hull and wheel condition [%] of the rovers still operational after
+    # each step (NaN when none is: a destroyed rover keeps its last values).
+    condition_curves: dict[str, list[float]] = {"hull": [], "wheels": []}
     while model.running and model.step_count < model.config.max_steps:
         model.step()
         if meteors:
@@ -113,11 +149,20 @@ def _run_one(task: tuple[SimulationConfig, str, str, int, str, int]) -> dict[str
             )
             operational_curve.append(sum(1 for r in rovers_now if _operational(r)))
         operational = [r for r in model.rovers() if _operational(r)]
+        if conditioned:
+            for name, value in _signal_associations(model, operational).items():
+                signal_curves[name].append(value)
         stress = (
             sum(r.stress_level for r in operational) / len(operational)
             if operational
             else float("nan")
         )
+        for name, attribute in (("hull", "hull_condition"), ("wheels", "wheel_condition")):
+            condition_curves[name].append(
+                sum(float(getattr(r, attribute)) for r in operational) / len(operational)
+                if operational
+                else float("nan")
+            )
         curve.append(
             (
                 model.step_count,
@@ -160,6 +205,16 @@ def _run_one(task: tuple[SimulationConfig, str, str, int, str, int]) -> dict[str
         "window_x_m": (model.map_info.get("window_min_xy") or [None, None])[0],
         "window_y_m": (model.map_info.get("window_min_xy") or [None, None])[1],
     }
+    if any(getattr(model.config, name).enabled for name in ("storm", "rockfall", "collapse")):
+        # Storms, rockfalls and edge collapses (only with one of them on, so
+        # the other studies keep their columns), and the losses to anything
+        # but a hazard (terrain, wheels, battery).
+        hazard = hazard_episode_measures(model, model.rovers())
+        episode.update(hazard)
+        lost = rovers - survived
+        episode["lost_to_other"] = lost - sum(
+            int(hazard.get(f"lost_to_{cause}", 0)) for cause in ("lightning", "rockfall", "collapse")
+        ) - int(metrics["lost_to_meteors"])
     if meteors:
         # Meteor showers and the conditioned fear of the sky sign; only with
         # meteors on, so the other studies keep their columns.
@@ -186,6 +241,11 @@ def _run_one(task: tuple[SimulationConfig, str, str, int, str, int]) -> dict[str
         "shower_damage_curve": shower_damage_curve,
         "false_alarm_shelter_curve": false_alarm_shelter_curve,
         "operational_curve": operational_curve,
+        "signal_curves": signal_curves,
+        # Association of each warning signal after each event a rover lived
+        # through, per rover (with conditioned fear on).
+        "signal_trials": [signal_trials(r) for r in model.rovers()] if conditioned else [],
+        "condition_curves": condition_curves,
         "sky_events": [
             dict(entry)
             for entry in (model.environment.history if meteors else [])
@@ -606,7 +666,7 @@ LEGEND_HEADING = "## Column reference"
 def build_parser() -> argparse.ArgumentParser:
     defaults = SimulationConfig()
     parser = argparse.ArgumentParser(
-        description="Plain algorithm vs anxiety mechanism vs rover swarm."
+        description="Plain algorithm vs anxiety mechanism vs rover swarm vs fuzzy rules vs hybrid."
     )
     parser.add_argument("-n", "--runs", type=int, default=30, help="Simulations per variant and test.")
     parser.add_argument("--tests", nargs="+", default=list(TESTS), choices=list(TESTS))

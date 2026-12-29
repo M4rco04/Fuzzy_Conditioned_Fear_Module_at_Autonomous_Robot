@@ -1,18 +1,24 @@
 /**
- * Shelters from meteor showers and the rovers' shelter reaction.
+ * Shelters from meteors and lightning, and the rovers' reactions to the
+ * hazards.
  *
  * - every shelter cell of the map (safe regolith next to large boulders,
- *   sent once with the terrain) gets a thin blue hexagon outline;
+ *   sent with the terrain, and again in the snapshot when a boulder left by
+ *   rocks made new ones) gets a thin blue hexagon outline;
  * - a rover driving to a shelter gets a dashed line to the chosen cell and a
  *   pulsing marker on it;
  * - a rover waiting in its shelter gets a bright filled hexagon, a rover with
  *   no shelter known within reach (it drives on with its mission and looks
- *   for one) an orange one.
+ *   for one) an orange one;
+ * - a rover getting away from a steep wall (rocks, a breaking edge, or the
+ *   learnt tremor or tilt) gets the same line and marker in green, and a
+ *   green hexagon once it holds clear of the walls.
  */
 import * as THREE from "three";
 
 const SHELTER_COLOR = 0x9fb8ff;
 const NO_SHELTER_COLOR = 0xffa040;
+const AWAY_COLOR = 0x8fe3a0;
 const OUTLINE_LIFT = 0.03;
 const MARKER_LIFT = 0.045;
 
@@ -27,6 +33,8 @@ export class ShelterLayer {
     this.group.name = "shelter-layer";
     group.add(this.group);
     this.outlines = null;
+    // Terrain version the outlines were drawn for (rocks change it).
+    this.version = 0;
     this.visible = true;
     this.enabled = false;
     this.rovers = new Map();
@@ -42,9 +50,18 @@ export class ShelterLayer {
   }
 
   apply(snapshot) {
-    this.enabled = Boolean(snapshot.environment?.enabled);
+    const env = snapshot.environment ?? {};
+    // Shelters cover from the sky: shown while meteors or storms are on.
+    this.enabled = Boolean(env.sky_enabled ?? env.enabled);
+    const version = Number(env.terrain_version ?? 0);
+    if (version !== this.version) {
+      // A boulder left by rocks made new shelters (a reset removes them).
+      this._removeOutlines();
+      this.version = version;
+    }
     if (this.enabled && !this.outlines) {
-      this._buildOutlines(this.terrain?.shelters ?? []);
+      const cells = version > 0 && Array.isArray(env.shelters) ? env.shelters : this.terrain?.shelters ?? [];
+      this._buildOutlines(cells);
     }
     if (this.outlines) {
       this.outlines.visible = this.enabled && this.visible;
@@ -79,13 +96,17 @@ export class ShelterLayer {
     for (const id of [...this.rovers.keys()]) {
       this._removeRover(id);
     }
+    this._removeOutlines();
+    this.group.removeFromParent();
+  }
+
+  _removeOutlines() {
     if (this.outlines) {
       this.outlines.removeFromParent();
       this.outlines.geometry.dispose();
       this.outlines.material.dispose();
       this.outlines = null;
     }
-    this.group.removeFromParent();
   }
 
   _buildOutlines(cells) {
@@ -162,14 +183,19 @@ export class ShelterLayer {
   }
 
   _applyRover(rover) {
-    const state = rover.shelter_state ?? null;
+    // Away from a wall comes first, as in the strategies.
+    const away = rover.away_state ?? null;
+    const state = away ? (away === "away" ? "in_shelter" : "seeking") : rover.shelter_state ?? null;
     if (!state && !this.rovers.has(rover.rover_id)) {
       return;
     }
     const entry = this._ensureRover(rover.rover_id);
     const [px, py] = rover.position;
     const position = this.worldPosition(px, py);
-    const target = rover.shelter_target;
+    const target = away ? rover.away_target : rover.shelter_target;
+    const color = away ? AWAY_COLOR : SHELTER_COLOR;
+    entry.target.material.color.setHex(color);
+    entry.line.material.color.setHex(color);
     entry.target.visible = false;
     entry.here.visible = false;
     entry.line.visible = false;
@@ -185,7 +211,7 @@ export class ShelterLayer {
       entry.line.computeLineDistances();
       entry.line.visible = true;
     } else if (state === "in_shelter" || state === "no_shelter") {
-      entry.here.material.color.setHex(state === "in_shelter" ? SHELTER_COLOR : NO_SHELTER_COLOR);
+      entry.here.material.color.setHex(state === "in_shelter" ? color : NO_SHELTER_COLOR);
       entry.here.position.set(position.x, position.y + MARKER_LIFT, position.z);
       entry.here.visible = true;
     }

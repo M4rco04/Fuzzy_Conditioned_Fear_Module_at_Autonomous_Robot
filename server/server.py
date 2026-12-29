@@ -126,6 +126,17 @@ class TerrainRequestHandler(BaseHTTPRequestHandler):
                         rover_id=int(rover_id) if rover_id is not None else None,
                     )
                 )
+            elif path == "/api/simulation/hazard":
+                # {"kind": "meteor" | "storm" | "rockfall" | "collapse",
+                #  "false_alarm": bool, "rover_id": int}
+                rover_id = payload.get("rover_id")
+                self._send_json(
+                    self.web_server.runtime.trigger_hazard(
+                        str(payload.get("kind", "")),
+                        false_alarm=bool(payload.get("false_alarm", False)),
+                        rover_id=int(rover_id) if rover_id is not None else None,
+                    )
+                )
             elif path == "/api/simulation/reset":
                 seed = payload.get("seed")
                 self._send_json(
@@ -298,6 +309,12 @@ def main(argv: list[str] | None = None) -> None:
         # --meteors none falls by itself, so the run stays as it was.
         args.meteors = True
         args.meteor_trigger = args.meteor_trigger or "manual"
+    for hazard in ("storm", "rockfall", "collapse"):
+        # The same for the other hazards: their buttons work, and nothing
+        # happens by itself unless the flag is given.
+        if getattr(args, f"{hazard}s") is None:
+            setattr(args, f"{hazard}s", True)
+            setattr(args, f"{hazard}_trigger", getattr(args, f"{hazard}_trigger") or "manual")
 
     print(
         f"Navigation: {args.navigation_mode} | mission: {args.mission_mode} | "

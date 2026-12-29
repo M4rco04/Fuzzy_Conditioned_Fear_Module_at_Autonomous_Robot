@@ -30,7 +30,10 @@ TEXT = "#f5f0e8"
 TEXT_MUTED = "#b8c0cc"
 GRID = "#2a303a"
 
-VARIANT_COLORS = ["#3987e5", "#d95926", "#199e70", "#9a6fd1"]  # fixed order, never cycled
+# Fixed order, never cycled: plain (blue), anxiety (orange), swarm (aqua),
+# fuzzy rules (violet), hybrid (magenta); validated as adjacent pairs on the
+# dark surface.
+VARIANT_COLORS = ["#3987e5", "#d95926", "#199e70", "#9a6fd1", "#e24d8b"]
 STRESS_CMAP = mcolors.LinearSegmentedColormap.from_list(
     "stress", ["#2a1a12", "#7a3415", "#d95926", "#f5a06e", "#fde3cf"]
 )

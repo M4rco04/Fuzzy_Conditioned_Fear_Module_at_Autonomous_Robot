@@ -5,18 +5,18 @@
 - [1. Introduction](#1-introduction)
   - [1.1 About the project](#11-about-the-project)
   - [1.2 Scope](#12-scope)
-  - [1.3 Project status](#13-project-status)
-  - [1.4 Further documentation](#14-further-documentation)
+  - [1.3 Further documentation](#13-further-documentation)
 - [2. Theoretical Background](#2-theoretical-background)
   - [2.1 Conditioned anxiety](#21-conditioned-anxiety)
   - [2.2 Homeostat and alarms](#22-homeostat-and-alarms)
   - [2.3 Fear as a route cost](#23-fear-as-a-route-cost)
   - [2.4 Fuzzy rules](#24-fuzzy-rules)
   - [2.5 Classical conditioning of a warning sign](#25-classical-conditioning-of-a-warning-sign)
-  - [2.6 Impact field of a meteorite](#26-impact-field-of-a-meteorite)
-  - [2.7 Traction of a skid-steered rover](#27-traction-of-a-skid-steered-rover)
-  - [2.8 Route search without a map](#28-route-search-without-a-map)
-  - [2.9 Relation to the papers](#29-relation-to-the-papers)
+  - [2.6 Unconditioned and conditioned fear](#26-unconditioned-and-conditioned-fear)
+  - [2.7 Impact field of a meteorite](#27-impact-field-of-a-meteorite)
+  - [2.8 Traction of a skid-steered rover](#28-traction-of-a-skid-steered-rover)
+  - [2.9 Route search without a map](#29-route-search-without-a-map)
+  - [2.10 Relation to the papers](#210-relation-to-the-papers)
 - [3. Project Structure](#3-project-structure)
   - [3.1 Directory tree](#31-directory-tree)
   - [3.2 Main entry points](#32-main-entry-points)
@@ -24,7 +24,7 @@
 - [4. Installation and Running](#4-installation-and-running)
   - [4.1 Installation](#41-installation)
   - [4.2 Running the 3D viewer](#42-running-the-3d-viewer)
-  - [4.3 Meteor showers and conditioned fear](#43-meteor-showers-and-conditioned-fear)
+  - [4.3 Sudden hazards and conditioned fear](#43-sudden-hazards-and-conditioned-fear)
   - [4.4 Running one episode without the viewer](#44-running-one-episode-without-the-viewer)
   - [4.5 Terrain preview](#45-terrain-preview)
   - [4.6 Configuration](#46-configuration)
@@ -45,6 +45,7 @@
   - [6.9 Effects of one entry](#69-effects-of-one-entry)
   - [6.10 Meteor showers](#610-meteor-showers)
   - [6.11 Generated terrain and gorge map](#611-generated-terrain-and-gorge-map)
+  - [6.12 Storms, rock avalanches and edge collapses](#612-storms-rock-avalanches-and-edge-collapses)
 - [7. Simulation and Agents](#7-simulation-and-agents)
   - [7.1 One simulation step](#71-one-simulation-step)
   - [7.2 Sensors](#72-sensors)
@@ -53,6 +54,7 @@
   - [7.5 Conditioned fear of the sky sign](#75-conditioned-fear-of-the-sky-sign)
   - [7.6 Swarm](#76-swarm)
   - [7.7 Overturn, charging and turning](#77-overturn-charging-and-turning)
+  - [7.8 Conditioned fear of the tremor and the tilt](#78-conditioned-fear-of-the-tremor-and-the-tilt)
 - [8. Navigation Strategies](#8-navigation-strategies)
   - [8.1 Available strategies](#81-available-strategies)
   - [8.2 Route cost](#82-route-cost)
@@ -64,7 +66,7 @@
 - [9. Results and Viewer](#9-results-and-viewer)
   - [9.1 Main experiment](#91-main-experiment)
   - [9.2 Held-out study](#92-held-out-study)
-  - [9.3 Meteor showers and conditioned fear](#93-meteor-showers-and-conditioned-fear)
+  - [9.3 Sudden hazards and conditioned fear](#93-sudden-hazards-and-conditioned-fear)
   - [9.4 Output files](#94-output-files)
   - [9.5 The viewer](#95-the-viewer)
   - [9.6 Hazard scenarios](#96-hazard-scenarios)
@@ -89,11 +91,18 @@ hazards:
   of the terrain and the state of the rover into a caution. The rules are given in advance and nothing is learned.
 - **Unexpected hazards** are handled by **conditioned fear**, the mechanism of Bielecki et al. (2017) and Bielecki &
   Bielecki (2025): a rover that goes through a dangerous event learns in a single act to avoid the circumstances of that
-  event. In the same way it learns that a sign in the sky announces a meteor shower.
+  event. In the same way it learns the warning signals of four sudden hazards: a sign in the sky before a meteor
+  shower, a dark violet sky before a storm with lightning, a tremor of the ground before rocks fall from the walls of
+  a gorge, and a tilt of the rim before the edge breaks off.
 
-The `hybrid` rover combines both: fuzzy rules for the terrain and conditioned fear of the sky sign. It is compared with
-the rovers that have only one of the mechanisms, with a plain rover without either, and with a swarm that shares learned
-dangers by radio.
+The flight itself is pre-programmed, like an unconditioned reflex: to the rocks, a shelter by large boulders, from meteors
+and lightning, and away from the wall from rocks and a breaking edge. What triggers it is **conditioned fear**: the
+learnt warning signal raises the fear and the stress, and they start the flight. A danger whose signal has not been
+learnt causes only damage and stress ([2.6](#26-unconditioned-and-conditioned-fear)).
+
+The `hybrid` rover combines both: fuzzy rules for the terrain and conditioned fear of the warning signals. It is
+compared with the rovers that have only one of the mechanisms, with a plain rover without either, and with a swarm that
+shares learned dangers by radio.
 
 The project continues
 [Anxiety_Mechanism_at_Autonomous_Robot](https://github.com/M4rco04/Anxiety_Mechanism_at_Autonomous_Robot); everything
@@ -106,33 +115,22 @@ from that repository is included here.
   steep slope, deep shadow and dust storm.
 - **Rover:** a Pioneer P3-AT with the drive and traction measured by Wang et al. (2015); loose sand and dust storms are
   corrected with field data of Mars rovers.
-- **Sudden event:** meteor showers announced by a change of the sky. A meteorite destroys a rover in the cell it hits
-  and damages one up to three cells away.
-- **Animated hazards** in the 3D viewer: a meteor shower that falls on the simulated rover, and demonstrations of
-  conditioned fear with a dust storm with lightning, a rock avalanche and the collapse of a ravine edge.
+- **Sudden hazards**, each announced by a warning signal ([6.10](#610-meteor-showers),
+  [6.12](#612-storms-rock-avalanches-and-edge-collapses)): meteor showers (a meteorite destroys a rover in the cell it
+  hits and damages one up to three cells away), storms with lightning, rock avalanches in gorges (from their walls onto
+  a rover at the bottom) and collapses of the rim of steep walls. Rocks can leave a large boulder and a broken edge
+  becomes steep slope: the terrain changes during the run.
+- **3D viewer:** all four hazards act on the simulated rovers and can be started from a panel; demonstrations of
+  conditioned fear with a dust storm, a rock avalanche and the collapse of a ravine edge play with a rover of their own.
 - **Missions:** exploration of unknown terrain and goal navigation over three route points, up to 500 steps.
 
-### 1.3 Project status
-
-State of the branch `feature/gorge-map` on 15 December 2026 (`main` with the branch `robert` merged):
-
-| Part | State |
-|---|---|
-| Real maps, terrain physics, homeostat, fear memory, swarm, experiments (the previous repository) | Done |
-| Fuzzy rules for the known terrain hazards | Done: mode `fuzzy` |
-| Conditioned fear of an unexpected hazard (meteor shower) with extinction, shelter and the impact field of a meteorite | Done: modes `emotional`, `swarm_emotional` and `hybrid` with `--meteors` |
-| One rover with fuzzy rules for known and conditioned fear for unexpected hazards | Done for the meteor shower: mode `hybrid` ([8.6](#86-known-and-unexpected-hazards)) |
-| 3D scenarios: meteor shower, dust storm with lightning, rock avalanche, ravine edge collapse | The meteor shower falls on the simulated rover; the other three are demonstrations of conditioned fear, not part of the simulation ([9.6](#96-hazard-scenarios)) |
-| Generated terrain and gorge map | Merged from the branch `robert` ([6.11](#611-generated-terrain-and-gorge-map)) |
-
-What is left, in what order and with which open questions is in [TODO.md](TODO.md) (in Polish).
-
-### 1.4 Further documentation
+### 1.3 Further documentation
 
 | Document | Contents |
 |---|---|
 | [TODO.md](TODO.md) | Stage of the work and what is left to do (Polish) |
-| [docs/scenariusze_lek_warunkowy.md](docs/scenariusze_lek_warunkowy.md) | Hazard scenarios S1–S9 described with the conditioned-anxiety algorithm, and how the viewer shows S1–S4 (Polish) |
+| [docs/scenariusze_lek_warunkowy.md](docs/scenariusze_lek_warunkowy.md) | Hazard scenarios S1–S9 described with the conditioned-anxiety algorithm, and how the simulation and the viewer show S1–S4 (Polish) |
+| [docs/plan_testow_zagrozen.md](docs/plan_testow_zagrozen.md) | Plan of the scenario tests of the four hazards: frequencies, chances, protocols and measures, not run yet (Polish) |
 | [docs/GORGE_3D_TERRAIN.md](docs/GORGE_3D_TERRAIN.md) | How the gorges are generated and drawn in the viewer |
 | [src/agents/instruction.md](src/agents/instruction.md) | Original specification of the rover and the homeostat (Polish) |
 | [src/agents/rover_moving_instruction.md](src/agents/rover_moving_instruction.md) | Original specification of the navigation module (Polish) |
@@ -175,11 +173,13 @@ An alarm is raised by a strong shock, by lasting wheel slip, or by milder losses
 
 ### 2.3 Fear as a route cost
 
-An alarm imprints the terrain under the rover with an intensity $I$. The fear fades with time and raises the cost of
-every cell that looks the same, so the planner takes a detour when there is one:
+An alarm imprints the terrain under the rover with an intensity $I$. The fear raises the cost of every cell that looks
+the same, so the planner takes a detour when there is one. It fades with time, and the stronger it is, the slower it
+fades: its rate $\lambda_f\,(1 - p\,I)$ falls with $I$ ($p$ = `fear_persistence`, [7.4](#74-fear-memory-and-retreat)).
+The solution of $dI/dt = -\lambda_f\,I\,(1 - p\,I)$ gives the fear $\Delta t$ steps after the last imprint:
 
 ```math
-I_{\mathrm{eff}} = I\,e^{-\lambda_f\,\Delta t}, \qquad c_{\mathrm{fear}} = w_{\mathrm{fear}}\,I_{\mathrm{eff}}
+I_{\mathrm{eff}} = \frac{I\,e^{-\lambda_f\,\Delta t}}{1 - p\,I + p\,I\,e^{-\lambda_f\,\Delta t}}, \qquad c_{\mathrm{fear}} = w_{\mathrm{fear}}\,I_{\mathrm{eff}}
 ```
 
 ### 2.4 Fuzzy rules
@@ -206,7 +206,77 @@ A strong event under the sign, here a meteor hit, imprints it in one act, as in 
 fear it raises: from $V \ge 0.5$ the sign alone sends the rover to a shelter, from $V \ge 0.25$ it slows down
 ([7.5](#75-conditioned-fear-of-the-sky-sign)).
 
-### 2.6 Impact field of a meteorite
+Fear conditioning is fast: one pairing of a signal with a strong aversive event is enough for the signal to raise fear
+(one-trial learning; Fanselow 1990; Maren 2001). So $\eta = 0.75$ lies above the response threshold: after the first
+danger that follows the signal $V = 0.75$, the conditioned stress rises with the next signal and the signal alone sends
+the rover to a shelter or away from the wall. The second pairing gives 0.94; two signals followed by nothing bring $V$
+below the threshold again (0.6, then 0.48).
+
+### 2.6 Unconditioned and conditioned fear
+
+The control of the rover is layered as in the model of human activity of Bielecki (2014), which builds on the
+information metabolism of Kępiński (1972) and the autonomous systems of Mazur (1966):
+
+- **Biological level.** A reflex is a function *stimulus → reaction*. An *unconditioned* reflex is pre-programmed, a
+  *conditioned* reflex is created during operation, and a chain of conditioned reflexes is an automated activity.
+- **Emotional level.** A situation sets the direction of behaviour: *towards* it (approach) or *away from* it
+  (withdrawal: flight, or fight).
+- **Conscious level.** Reasoning with cognitive structures, here the fuzzy expert rules.
+
+From this follows the division of labour of the project: reasoning in the situations that can be foreseen, fear in the
+unforeseen ones ([8.6](#86-known-and-unexpected-hazards)).
+
+In the terms of Pavlov (1927), the danger itself is the *unconditioned stimulus* (US). In this model it causes damage and,
+through the homeostat, stress. A warning signal is neutral at first. After it has been followed by the danger, it
+becomes a *conditioned stimulus* (CS) that raises fear by itself (LeDoux 1996; Maren 2001). The flight is a
+pre-programmed reflex (nobody teaches the rover where to flee), but only conditioned fear, with the stress it raises,
+sets it off:
+
+*learnt signal → conditioned fear V ≥ 0.5 → stress (+40·V) → flight, until the danger is over*
+
+| Situation | What happens | Flight |
+|---|---|---|
+| Meteors, lightning, rocks or a breaking edge within reach, signal not learnt | damage and stress; the event teaches the signal | none |
+| The learnt sign in the sky or dark violet sky, V ≥ 0.5, and the shower or storm after it | conditioned fear and stress | to the rocks: the nearest known shelter ([7.5](#75-conditioned-fear-of-the-sky-sign)) |
+| The learnt tremor of the ground or tilt of the rim, V ≥ 0.5, and the rocks or the collapse after it | conditioned fear and stress | from the wall: the nearest known cell clear of steep walls ([7.8](#78-conditioned-fear-of-the-tremor-and-the-tilt)) |
+| The look of the ground where an accident happened | learned fear of terrain | stop, reverse, go around ([2.1](#21-conditioned-anxiety)) |
+
+This makes up the fear module of the `emotional`, `swarm_emotional` and `hybrid` rovers. The standard (`online`) and the
+`fuzzy` rovers have no fear module and never flee ([8.1](#81-available-strategies)). Neither does a rover with
+conditioning off. Until 28 December 2026 the danger itself also triggered the flight, learnt or not; the results in
+[9.3](#93-sudden-hazards-and-conditioned-fear) were computed after that change.
+
+**Why the rocks.** From a feared sky the rover flees to the rocks, safe
+ground next to large boulders, because it is safe there. The boulders cover part of the sky and take 80% of a hit, and
+next to them the rover is no longer the highest point around, so lightning does not seek it
+([6.10](#610-meteor-showers), [6.12](#612-storms-rock-avalanches-and-edge-collapses)). It is one reaction for every
+danger from the sky, chosen before any experience, like the species-specific defence reactions of animals: the first
+defence against an attack is innate (flight to cover, freezing, fighting), and avoidance learning builds on it instead
+of inventing a new reaction (Bolles 1970). The strength of the fear decides which reaction comes: a half-learnt sign
+slows the rover down, a learnt one sends it to the rocks. Cover is also what the animal of the papers learns: attacked by a bird of prey in the
+open, it learns to avoid open spaces (Bielecki et al. 2017). A danger of the ground has the opposite remedy: rocks fall
+from the walls of a gorge onto the foot of the walls and an edge breaks off at the rim of a wall, so the rover
+withdraws from the wall.
+
+**What conditioning adds.** Conditioning decides *whether* and *when* the rover flees; *where to* is fixed in the reflex.
+The first event finds a rover that does not know the signal, so it drives on under the danger. A homeostat alarm caused
+by a hit imprints the signal in one act, and the fear it raises can start the flight still during the same event. From
+the next signal on, the rover flees before the danger comes. The sign in the sky goes out when the meteors start to
+fall, but the fear it raised lasts until they stop, so the rover does not leave its shelter too early. A signal that
+stops predicting the danger is unlearnt again (extinction, [2.5](#25-classical-conditioning-of-a-warning-sign)), while a
+fixed rule would keep reacting.
+
+**What is learnt.** The danger has to follow the signal, not to hit the rover. A rover that got away in time sees the
+rocks fall where it stood, so its fear of the tremor stays; otherwise every successful escape would extinguish the fear
+that made it possible, the puzzle of avoidance learning that the two-factor theory addresses (Mowrer 1947). An alarm
+caused by a hit while the signal is in short-term memory imprints the signal in one act, as in
+[2.1](#21-conditioned-anxiety).
+
+In the terms of Mazur (1966), the battery is the accumulator of the autonomous system and solar charging its
+alimentator, the homeostat keeps its functional balance and raises the alarm, and the associations of the signals with
+danger are kept by the correlator, its memory.
+
+### 2.7 Impact field of a meteorite
 
 A meteorite harms more than the spot it hits. New impact sites on Mars are found from orbit by the dark blast zones
 around them, much larger than the crater and its ejecta (Daubar et al. 2013), and engineering models of the lunar
@@ -222,7 +292,7 @@ D(d) = \begin{cases} D_{\mathrm{direct}} & d = 0 \\ D_{\mathrm{splash}}/d^{2} & 
 $D_{\mathrm{direct}} = 100$ (the whole hull), $D_{\mathrm{splash}} = 35$, $r = 3$ and $p = 0.8$ are model values
 ([6.10](#610-meteor-showers)). A near hit is what the rover learns from: a destroyed rover learns nothing.
 
-### 2.7 Traction of a skid-steered rover
+### 2.8 Traction of a skid-steered rover
 
 The grip of a wheel follows from the shear stress under it, where $p$ is the contact pressure, $\mu$ the friction, $j$
 the shear displacement and $K$ the shear deformation modulus (Wang et al. 2015, Eq. 17):
@@ -238,7 +308,7 @@ For the measured values it is 19.7°:
 \sin\alpha + f_r\cos\alpha = \mu
 ```
 
-### 2.8 Route search without a map
+### 2.9 Route search without a map
 
 The rover does not know the map; it plans on the cells it has seen. Goal navigation uses LRTA\*: the rover keeps an
 estimate $h$ of the cost from each cell to the goal and corrects it while driving:
@@ -250,7 +320,7 @@ h(x) \leftarrow \max\!\Big(h(x),\ \min_{y}\,\big[c(x,y) + h(y)\big]\Big)
 The version used here (LSS-LRTA\*, Koenig & Sun 2009) corrects a whole neighbourhood before every step
 ([8.3](#83-goal-navigation)).
 
-### 2.9 Relation to the papers
+### 2.10 Relation to the papers
 
 | Paper | In this project |
 |---|---|
@@ -265,13 +335,16 @@ The version used here (LSS-LRTA\*, Koenig & Sun 2009) corrects a whole neighbour
 | The mission leads across two sand pits (2025). | Goal test: 3 legs, each route crosses hazardous terrain; fear memory is kept between legs. |
 | "Panic attack": after many dangers the robot fears almost everything (2025). | Measured: fears per rover and rovers that fear plain safe regolith. |
 | Simple vs. emotional robot, 11–30 missions each. | Paired seeds (the same maps for every variant), 95% confidence intervals (Wilson; bootstrap over simulations for several rovers on one map), McNemar and Wilcoxon tests. |
-| An alarm stores the whole short-term memory, so also what preceded the danger (2017, 2025). | The sky reading is kept in short-term memory next to the terrain: a meteor hit under the warning sky imprints the sign in one act. A terrain accident does not imprint the sign, and a meteor hit does not imprint the ground ([7.5](#75-conditioned-fear-of-the-sky-sign)). |
+| An alarm stores the whole short-term memory, so also what preceded the danger (2017, 2025). | The sky reading and the felt ground signals are kept in short-term memory next to the terrain: a meteor or lightning hit under the warning sky imprints the sign in one act, rocks or a fall with the edge imprint the tremor or the tilt. A terrain accident does not imprint a signal, and a hazard hit does not imprint the ground ([7.5](#75-conditioned-fear-of-the-sky-sign), [7.8](#78-conditioned-fear-of-the-tremor-and-the-tilt)). |
+| An animal attacked in the open learns to avoid open spaces (2017). | The reflex to danger from the sky is flight to the rocks; the conditioned fear of the learnt warning signal sets it off ([2.6](#26-unconditioned-and-conditioned-fear)). |
 
-**Extensions not in the papers:** meteor showers with an impact field, the sky sign and its gradual acquisition and
-extinction, shelters; real and generated terrain maps; the traction model; the swarm that shares fears by radio;
-exponential decay of fear; the stress formula of the homeostat and the accumulated-stress alarm; solar charging;
-LRTA\* with a local lookahead; exploration from the start outwards; looking before driving onto unseen ground; the fuzzy
-rover as a comparison without learning, whose rules know nothing of the sky sign; and the `hybrid` rover.
+**Extensions not in the papers:** four sudden hazards with warning signals (meteor showers with an impact field,
+storms with lightning, rock avalanches, edge collapses), the flight from them, one-trial acquisition and
+extinction of the signals, shelters, terrain that changes during the run; real and generated terrain maps; the traction
+model; the swarm that shares fears by radio; decay of fear that slows down with its strength; the stress formula of the
+homeostat and the accumulated-stress alarm; solar charging; LRTA\* with a local lookahead; exploration from the start
+outwards; looking before driving onto unseen ground; the fuzzy rover as a comparison without learning, whose rules know
+nothing of the warning signals; and the `hybrid` rover.
 
 ## 3. Project Structure
 
@@ -285,11 +358,11 @@ Fuzzy_Conditioned_Fear_Module_at_Autonomous_Robot/
 ├── uv.lock                  locked versions
 ├── requirements.txt         dependencies for tools other than uv
 ├── show_map.py              terrain preview
-├── config/                  all parameters and the meteor flags
+├── config/                  all parameters and the hazard flags
 ├── src/
-│   ├── environment/         real and generated maps, gorges, terrain classes, traction, meteor showers
-│   ├── agents/              rover, homeostat, fear memory, original specifications
-│   ├── navigation/          strategies, fuzzy rules, route search, exploration, shelter
+│   ├── environment/         real and generated maps, gorges, terrain classes, traction, sudden hazards
+│   ├── agents/              rover, homeostat, fear memory, ground signals, original specifications
+│   ├── navigation/          strategies, fuzzy rules, route search, exploration, shelter, away from walls
 │   ├── communication/       radio of the swarm
 │   ├── model/               Mesa model, hex geometry
 │   ├── simulation/          session and snapshots for the viewer
@@ -298,7 +371,7 @@ Fuzzy_Conditioned_Fear_Module_at_Autonomous_Robot/
 ├── server/                  HTTP server and the three.js viewer
 │   └── js/hazards/          hazard scenarios and the conditioned fear of the demonstrations
 ├── tests/                   pytest suite
-├── docs/                    hazard scenarios, gorge terrain
+├── docs/                    hazard scenarios, their test plan, gorge terrain
 ├── real_maps/               source maps and their class rasters
 ├── report/                  project reports and their figures
 ├── *.pdf, *.docx            the papers behind the model
@@ -324,16 +397,16 @@ Fuzzy_Conditioned_Fear_Module_at_Autonomous_Robot/
 | Path | Contents |
 |---|---|
 | `config/config.py` | All parameters, validation, JSON round-trip, config hash. |
-| `config/cli.py` | Command-line flags of meteor showers and conditioned fear (shared by `server` and `simulate`). |
-| `src/environment/` | `real_maps.py` (windows of the real maps, landforms, slopes, shadow, dust), `gpkg.py` (GeoPackage reader and rasterizer), `generator.py` (generated terrain), `gorges.py` and `gorge_heights.py` (layout and heights of the gorges), `terrain.py` (terrain classes and effects), `traction.py` (P3-AT traction), `events.py` (meteor showers: warning, shower, impacts, false alarms). |
-| `src/agents/` | `rover.py` (sensors, short-term memory, imprinting, conditioning, recovery, sand, charging), `homeostat.py`, `fear.py`. |
-| `src/navigation/` | `strategies.py` (`online`, `emotional`, `fuzzy`, `swarm_emotional`, `hybrid`), `fuzzy.py` (fuzzy rules), `exploration.py` (nearest unseen terrain), `planning.py` (A\* used by the swarm to regroup), `costs.py` (risk-sensitive route cost), `energy.py` (where to charge, away from dust storms), `shelter.py` (shelter cells and the way to them), `observation.py`, `board.py`, `registry.py`, `types.py`, `scaffold.py` (non-scientific walker). |
+| `config/cli.py` | Command-line flags of the four hazards and conditioned fear (shared by `server` and `simulate`). |
+| `src/environment/` | `real_maps.py` (windows of the real maps, landforms, slopes, shadow, dust), `gpkg.py` (GeoPackage reader and rasterizer), `generator.py` (generated terrain), `gorges.py` and `gorge_heights.py` (layout and heights of the gorges), `terrain.py` (terrain classes and effects), `traction.py` (P3-AT traction), `events.py` (the four hazards: warning, danger, false alarms; meteor impacts, lightning, rocks, collapsing edges), `relief.py` (foot and rim of the steep walls). |
+| `src/agents/` | `rover.py` (sensors, short-term memory, imprinting, conditioning, hazard damage, falls with an edge, recovery, sand, charging), `homeostat.py`, `fear.py`, `cues.py` (the tremor and the tilt as learnt signals). |
+| `src/navigation/` | `strategies.py` (`online`, `emotional`, `fuzzy`, `swarm_emotional`, `hybrid`), `fuzzy.py` (fuzzy rules), `exploration.py` (nearest unseen terrain), `planning.py` (A\* used by the swarm to regroup), `costs.py` (risk-sensitive route cost), `energy.py` (where to charge, away from dust storms), `shelter.py` (shelter cells and the way to them), `walls.py` (the way away from steep walls), `observation.py`, `board.py`, `registry.py`, `types.py`, `scaffold.py` (non-scientific walker). |
 | `src/communication/` | `radio.py` (packets), `swarm.py` (broadcast and delivery). |
-| `src/model/` | `model.py` (Mesa `HexMultiGrid` model, spawning, goals with several legs, termination), `types.py` (hex geometry). |
+| `src/model/` | `model.py` (Mesa `HexMultiGrid` model, spawning, goals with several legs, the hazards, changes of the terrain, termination), `types.py` (hex geometry). |
 | `src/simulation/session.py` | JSON snapshots for the viewer and headless runs. |
 | `src/analytics/` | `metrics.py`, `analysis_plots.py` (figures of `analyze`), `study_plots.py` (figures of `study`), `validation.py` (checks of `validate`), `benchmark.py`, `plots.py`, `reporting.py`, `results.py` (`batch-run`). |
 | `root/` | `analyze.py`, `study.py`, `validate.py`, `tune.py`, `run.py` (`simulate`), `batch_run.py` (`batch-run`). |
-| `server/` | `server.py`, `simulation_runtime.py`, `terrain_data.py`, `index.html`, `styles.css`, `textures/`, `models/` and `js/`: scene, terrain (`terrain/Gorge*.js` and `ReliefBoost.js` for the gorges), rover models, panels; `core/HexGrid.js` (hex distance of the simulation); `simulation/EnvironmentLayer.js` draws the sky sign, the impacts and their impact field, `simulation/MeteorReport.js` turns a snapshot into the fear readout of a rover; `hazards/` holds the scenarios of [9.6](#96-hazard-scenarios), with `ConditionedFear.js` for the demonstrations. |
+| `server/` | `server.py`, `simulation_runtime.py`, `terrain_data.py`, `index.html`, `styles.css`, `textures/`, `models/` and `js/`: scene, terrain (`terrain/Gorge*.js` and `ReliefBoost.js` for the gorges), rover models, panels; `core/HexGrid.js` (hex distance of the simulation); `simulation/EnvironmentLayer.js` draws the four hazards (the sky signs, the impacts and their impact field, lightning, rocks, the tremor, a breaking edge) and the changes of the terrain, `simulation/MeteorReport.js` turns a snapshot into the fear readout of a rover; `hazards/` holds the scenarios of [9.6](#96-hazard-scenarios), with `ConditionedFear.js` for the demonstrations. |
 
 ## 4. Installation and Running
 
@@ -376,7 +449,7 @@ The server prints its address, by default `http://127.0.0.1:8000`; open it in a 
 | `--max-steps` | `500` | Step limit. |
 | `--charging` / `--no-charging` | on | Solar charging on safe ground. |
 | `--host`, `--port` | `127.0.0.1`, `8000` | Server address. |
-| meteor flags | showers from the panel | See [4.3](#43-meteor-showers-and-conditioned-fear). |
+| hazard flags | hazards from the panel | See [4.3](#43-sudden-hazards-and-conditioned-fear). |
 
 A gorge map with one rover that learns to fear the sky:
 
@@ -384,19 +457,25 @@ A gorge map with one rover that learns to fear the sky:
 uv run server --map procedural --gorges --navigation-mode hybrid --rovers 1 --seed 7
 ```
 
-### 4.3 Meteor showers and conditioned fear
+### 4.3 Sudden hazards and conditioned fear
 
-`server` and `simulate` share these flags. In `simulate` meteor showers are off by default. The viewer starts with
-`--meteor-trigger manual` instead, so no shower falls by itself, but the *Meteor shower* button of the hazard panel
-starts one around the selected rover ([9.6](#96-hazard-scenarios)); `--no-meteors` switches that off.
+`server` and `simulate` share these flags. In `simulate` the hazards are off by default. The viewer starts with
+every hazard on and its trigger `manual` instead, so nothing happens by itself, but the buttons of the hazard panel
+start a hazard around the selected rover ([9.6](#96-hazard-scenarios)); `--no-meteors`, `--no-storms`,
+`--no-rockfalls` and `--no-collapses` switch that off.
 
 ```bash
-# showers only from the panel buttons (the default of the viewer)
+# hazards only from the panel buttons (the default of the viewer)
 uv run server --navigation-mode hybrid --rovers 1
 
-# three showers to learn the sign, then five signs without a shower to forget it
+# three showers (the first already teaches the sign), then five signs without a shower to forget it
 uv run server --navigation-mode emotional --rovers 1 --seed 7 --meteors --meteor-trigger scheduled --meteor-schedule "40,90,140" --false-alarm-schedule "200,240,280,320,360" --meteor-zone rover
+
+# rocks on a gorge map: three avalanches around the rover, then three tremors without rocks
+uv run server --map procedural --gorges --navigation-mode emotional --rovers 1 --seed 7 --rockfalls --rockfall-trigger scheduled --rockfall-schedule "40,90,140" --rockfall-false-alarm-schedule "200,250,300" --rockfall-zone rover
 ```
+
+Meteor showers:
 
 | Parameter | Default | Meaning |
 |---|---|---|
@@ -407,11 +486,31 @@ uv run server --navigation-mode emotional --rovers 1 --seed 7 --meteors --meteor
 | `--false-alarm-schedule` | – | Steps at which a warning without a shower starts, e.g. `"200,240"`. |
 | `--meteor-intensity` | `2.0` | Mean number of meteorites per shower step; a shower lasts 8 steps, so 16 per shower. |
 | `--meteor-zone` | `random` | Centre of the shower zone: `random`, `rover` or `x,y`. |
-| `--conditioned-fear` / `--no-conditioned-fear` | follows `--meteors` | Learned fear of the sky sign. |
-| `--cue-learning-rate` | `0.35` | Learning rate per shower that followed the sign. |
-| `--cue-extinction-rate` | `0.2` | Extinction rate per sign without a shower. |
 
-The events are described in [6.10](#610-meteor-showers), the learning in [7.5](#75-conditioned-fear-of-the-sky-sign).
+Storms, rock avalanches and edge collapses have the same set of flags, with `storm`, `rockfall` or `collapse` in place
+of `<h>`:
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `--<h>s` / `--no-<h>s` | off (`server`: on, `manual`) | The hazard, e.g. `--storms`, `--no-rockfalls`. |
+| `--<h>-trigger` | `random` | `random`, `scheduled` or `manual`. |
+| `--<h>-rate` | storm `0.005`; rockfall `0.02`; collapse `0.05` | Chance per idle step that a warning starts; for a rockfall, per step a rover stands at the bottom of a gorge; for a collapse, per step a rover stands on the rim. |
+| `--<h>-schedule` | – | Steps at which the warning followed by the danger starts. |
+| `--<h>-false-alarm-schedule` | – | Steps at which the warning comes alone. |
+| `--<h>-zone` | storm, rockfall `random`; collapse `rover` | Centre of the zone: `random`, `rover` or `x,y`; a rockfall goes to the nearest foot of a gorge wall, a collapse to the nearest rim. A random rockfall or collapse starts at the rover that sets it off. |
+| `--storm-intensity` | `1.0` | Mean number of lightning strikes per storm step. |
+| `--steep-fall-probability` | the slope decides | Set chance of an overturn on entering a steep slope ([6.12](#612-storms-rock-avalanches-and-edge-collapses)). |
+
+Conditioned fear:
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `--conditioned-fear` / `--no-conditioned-fear` | on when a hazard flag is on | Learned fear of the warning signals. |
+| `--cue-learning-rate` | `0.75` | Learning rate per danger that followed the signal; from 0.5 (the response threshold) one pairing is enough. |
+| `--cue-extinction-rate` | `0.2` | Extinction rate per signal without the danger. |
+
+The events are described in [6.10](#610-meteor-showers) and [6.12](#612-storms-rock-avalanches-and-edge-collapses),
+the learning in [7.5](#75-conditioned-fear-of-the-sky-sign) and [7.8](#78-conditioned-fear-of-the-tremor-and-the-tilt).
 
 ### 4.4 Running one episode without the viewer
 
@@ -434,7 +533,7 @@ uv run simulate --navigation-mode emotional --rovers 1 --seed 42 --meteors --met
 | `--max-steps` | from the configuration (`500`) | Step limit. |
 | `--config` | – | JSON file with a saved configuration ([4.6](#46-configuration)). |
 | `--output` | `results/single_seed_<seed>` | Output directory. |
-| meteor flags | off | See [4.3](#43-meteor-showers-and-conditioned-fear). |
+| hazard flags | off | See [4.3](#43-sudden-hazards-and-conditioned-fear). |
 
 ### 4.5 Terrain preview
 
@@ -454,7 +553,7 @@ Parameters: `--map` (default `mars`), `--seed` (default `0`), `--width` and `--h
 ### 4.6 Configuration
 
 All parameters are in `config/config.py`, with comments: `SimulationConfig` and its parts `HomeostatConfig`,
-`MeteorConfig` and `ConditionedFearConfig`. Most of them have no command-line flag. They can be saved to a JSON file and
+`MeteorConfig`, `StormConfig`, `RockfallConfig`, `CollapseConfig` and `ConditionedFearConfig`. Most of them have no command-line flag. They can be saved to a JSON file and
 used again with `--config` (`simulate`, `batch-run`):
 
 ```python
@@ -463,7 +562,7 @@ from config.config import MeteorConfig, SimulationConfig
 SimulationConfig(fear_weight=50, meteor=MeteorConfig(enabled=True, warning_steps=5)).save("my_config.json")
 ```
 
-Flags given on the command line override the file. The meteor and gorge flags change only what they name; the flags for
+Flags given on the command line override the file. The hazard and gorge flags change only what they name; the flags for
 the seed, the map window, the number of rovers and the mode (in `batch-run` also the step limit) always apply, with
 their defaults when they are left out.
 
@@ -610,7 +709,7 @@ fields lie in windows with more than 60% hazardous ground and are rejected).
 
 `src/environment/traction.py` **[P]**:
 
-- **Slip** from the shear law of [2.7](#27-traction-of-a-skid-steered-rover), averaged over the contact patch: the slip
+- **Slip** from the shear law of [2.8](#28-traction-of-a-skid-steered-rover), averaged over the contact patch: the slip
   ratio is the one at which the wheels deliver the force needed against rolling resistance and gravity. Above the grip
   the wheels spin (slip 1).
 - **Energy** of a cell = the flat-ground drain × (force needed / rolling resistance), capped by the grip. Braking
@@ -666,8 +765,8 @@ A rover is lost when battery, hull or wheels reach 0, also while digging out of 
 
 ### 6.10 Meteor showers
 
-Meteor showers are the only thing in the simulation that changes with time (`src/environment/events.py`,
-`MeteorConfig`). They are off by default.
+Meteor showers are the first of the four sudden hazards (`src/environment/events.py`, `MeteorConfig`); the other three
+are in [6.12](#612-storms-rock-avalanches-and-edge-collapses). They are off by default.
 
 - **Event:** `warning` (the sky sign, 3 steps) → `shower` (8 steps, on average 2 meteorites per step, so 16 per shower,
   in a zone of radius 8) → `cooldown` (30 steps). A *false alarm* is a warning without a shower.
@@ -675,7 +774,7 @@ Meteor showers are the only thing in the simulation that changes with time (`src
   a given cell; a shower started from the viewer falls around the rover selected there.
 - **Sign:** during the warning the sky turns from its usual dusty colour (RGB 200, 150, 120) to blue (RGB 140, 180,
   255).
-- **Impact field** ([2.6](#26-impact-field-of-a-meteorite)): the damage to the hull depends on the distance between the
+- **Impact field** ([2.7](#27-impact-field-of-a-meteorite)): the damage to the hull depends on the distance between the
   rover and the impact. It goes through the homeostat like any terrain damage.
 
   | Distance of the impact | In the open | In a shelter |
@@ -690,10 +789,13 @@ Meteor showers are the only thing in the simulation that changes with time (`src
   A rover in a shelter takes 20% of the damage (`shelter_protection = 0.8`).
 - **What the rover learns:** a hit 1 cell away adds 4 × 35 = 140 to the stress, above `S_crit` = 55, so it raises an
   alarm and imprints the sign in one act. A hit 2 or 3 cells away (stress 35 or 15.6) and a shower that misses teach
-  it gradually.
+  it by the Rescorla–Wagner step; one such shower gives V = 0.75, already above the response threshold.
 - **Random numbers:** the events and the sky readings have random streams of their own, so switching meteors on does not
   change the terrain or the start positions. With meteors off the simulation gives the same results as before they were
   added (`tests/test_regression_baseline.py`).
+- **Reaction:** a rover with the fear module (`emotional`, `swarm_emotional`, `hybrid`) flees to the nearest known
+  shelter only when it fears the sign; meteors within reach alone cause damage and stress, but no flight
+  ([2.6](#26-unconditioned-and-conditioned-fear)).
 
 ### 6.11 Generated terrain and gorge map
 
@@ -725,19 +827,89 @@ The parameters of the generator (`procedural_*` in `SimulationConfig`) and the d
 class, so safe regolith can be steep and an anxious rover often learns to fear it; and a shelter from meteors is rare on
 the floor of a gorge ([TODO.md](TODO.md)).
 
+### 6.12 Storms, rock avalanches and edge collapses
+
+Three more sudden hazards (`src/environment/events.py`) with the phases of the meteor shower: the warning signal, the
+danger, a cooldown of 30 steps; a false alarm is the signal alone. They are off by default; the viewer has them on with
+the manual trigger. The sky shows one sign at a time: a storm waits until the sign and the meteors of a shower are over,
+and the other way round (a cooldown does not block it).
+
+| | Storm (`StormConfig`) | Rock avalanche (`RockfallConfig`) | Edge collapse (`CollapseConfig`) |
+|---|---|---|---|
+| Warning signal | the sky darkens and turns violet (RGB 120, 40, 140), 3 steps | the ground trembles, 2 steps, felt within 2 cells of the zone | the rim tilts and cracks, 2 steps, felt within 1 cell of it |
+| Danger | lightning for 8 steps, 1 strike per step on average | rocks for 3 steps: each cell of the zone is hit with 20% per step | the zone breaks off at once (1 step) |
+| Zone | radius 6 around a random cell, a rover or a given cell | radius 4 at the foot of the walls of a gorge: cells of its floor within 1 cell of a wall and lower than it | radius 1 on the rim: drivable cells next to a wall and higher than it |
+| Random trigger | 0.005 per idle step | 0.02 per step for every rover standing at the bottom of a gorge | 0.05 per step for every rover standing on the rim |
+| Damage in the open | strike on the rover: 35 hull, 15 battery; ground current of a strike *d* = 1–2 cells away: 6/d² hull, 2/d² battery | rocks on the rover's cell: 30 hull; next to it: 8 | the rover falls with the edge: 30 hull, 20 wheels, and overturns |
+| In a shelter | 20% of it, and no strike is drawn | no protection | no protection |
+| Terrain change | none | with 20% a rock stays as a large boulder (never under a rover or on a goal) | the zone becomes steep slope, as steep as the wall, halfway down to it |
+
+- **Lightning seeks the highest point:** a strike that comes down within 1 cell of a rover in the open hits that rover
+  (the nearest one). A rover in a shelter draws nothing: the boulders next to it are higher.
+- **Rocks fall in gorges:** the bottom of a gorge is a drivable cell with a wall higher than it on both sides, along one
+  of the three axes of the hex grid, each at most 6 cells away (`gorge_width`); a wall is a connected stretch of at
+  least 6 steep cells (`wall_min_cells`). A lone steep block or the slip face of a dune is no wall, and a single wall
+  with open ground before it is no gorge: nothing falls on a rover there. The rocks land on the foot of the gorge walls
+  near the rover; in the middle of a wide floor it is out of their reach. Gorges are the floors of the procedural gorges
+  (up to 5 cells wide), the beds of the dry ravines in the Atacama (1 cell) and the floors of the small craters on Mars;
+  in 10 windows of each map the bottom of a gorge covered on average 293, 34 and 46 cells (7 of the 10 Atacama windows
+  had one). Until 17 December 2026 an avalanche started with 0.005 per step wherever the rover was, at the foot of any
+  steep cell (a random one, in the `hazards` study the one nearest to the rover), so also beside a lone block on the
+  plain.
+- **When the blow comes:** meteors hit a rover where it ends its move. Lightning and rocks hit it where it stood at the
+  start of the step, and a collapsing edge takes it down before it can act. Only a rover that already
+  fears the signal acts before the first blow
+  ([2.6](#26-unconditioned-and-conditioned-fear)).
+- **After a fall** the rover gets back on its wheels with 70% (`overturn_recovery_probability`, drawn from the stream of
+  the collapses); otherwise the fall ends its mission (`loss_cause = "collapse"`).
+- **Terrain that changes:** a boulder left by rocks makes the cells next to it new shelters, and a broken edge becomes
+  part of the wall, with a new rim behind it. The shelters and the zones are computed again for every change. A rover
+  sees the new terrain the next time its cameras look at the cell; the readings of the old terrain are dropped.
+- **Real maps:** their relief is synthetic, and a steep cell lies higher than all its neighbours. No cell is higher than
+  a wall there, so every drivable neighbour of a wall is its rim and, in a gorge, its foot. On a gorge map the foot is
+  the edge of the floor and the rim the edge of the plateau.
+- **Steep slopes:** `steep_slope_fall_probability` (`--steep-fall-probability`) sets the chance of an overturn on
+  entering a steep slope, for scenario studies; by default the slope decides (65% on the real maps, [6.9](#69-effects-of-one-entry)).
+- **Random numbers:** streams of their own (`[seed, 4]` storms, `[seed, 5]` rocks, `[seed, 6]` collapses). With the
+  hazards on but never started, the rovers drive exactly as without them (`tests/test_hazard_integration.py`).
+
+**Damage of the four hazards** (points of 100; a rover is lost when hull, wheels or battery reach 0):
+
+| Hazard | Situation | Hull | Battery | Wheels | Other effects | In a shelter (by large boulders) |
+|---|---|---|---|---|---|---|
+| Meteorite | hit on the rover's cell | −100 (destroyed) | – | – | – | −20 |
+| | 1 cell from the impact | −35 | – | – | – | −7 |
+| | 2 cells | −8.75 | – | – | – | −1.75 |
+| | 3 cells | −3.89 | – | – | – | −0.78 |
+| | 4 cells or more | 0 | – | – | – | 0 |
+| Storm (lightning) | strike on a rover in the open (it draws strikes within 1 cell) | −35 | −15 | – | – | draws no strike |
+| | ground current, 1 cell from the strike | −6 | −2 | – | – | −1.2 / −0.4 |
+| | ground current, 2 cells | −1.5 | −0.5 | – | – | −0.3 / −0.1 |
+| Rock avalanche | rock on the rover's cell | −30 | – | – | with 20% the rock stays as a large boulder | no protection |
+| | rock on a neighbouring cell | −8 | – | – | – | no protection |
+| Edge collapse | the rover falls with the edge | −30 | – | −20 | overturn: gets up with 70% (3 steps, −2 battery each), else the mission ends; the edge becomes steep slope | no protection |
+
+Stress is 4 per point of hull or wheels and 5 per point of battery; from `S_crit` = 55 it is an alarm that imprints the
+warning signal in one act: a meteorite 1 cell away (140), a lightning strike (215), a rock on the rover (120) and a fall
+with the edge (200) do so, smaller hits teach by the Rescorla–Wagner step (one pairing gives V = 0.75, enough for the
+response).
+
 ## 7. Simulation and Agents
 
 ### 7.1 One simulation step
 
 `MarsSimulation.step` (`src/model/model.py`) does the following:
 
-1. The sky changes: the meteor event advances and its impacts of this step are drawn.
+1. The hazards advance, in the order meteors, storm, rocks, collapse: their phases change and the impacts, strikes and
+   rocks of this step are drawn. A collapse changes the terrain when it starts, and rocks may leave a boulder.
 2. The rovers act one after another, in random order. Each rover
-   - reads the sky;
-   - gets back on its wheels, digs out of sand or charges, when it is in that state, or
+   - reads the sky and feels the ground (the tremor, the tilt);
+   - falls with the edge, if it broke off under it;
+   - gets back on its wheels, digs out of sand or charges, when it is in that state (a hazard reaction comes before
+     charging), or
    - observes the terrain, lets its strategy choose the next cell and drives there, and the terrain of the new cell acts
      on it;
-   - takes the damage of the meteors;
+   - takes the damage of the meteors, the lightning and the rocks;
    - updates the homeostat and, after an alarm, imprints fear.
 3. The radio messages of the swarm are delivered.
 4. A rover that has reached its goal gets the next one; its fear memory is kept.
@@ -753,6 +925,8 @@ goals, or when 80% of the terrain has been discovered (exploration).
   channel, `--rgb-noise` in `analyze`). The rover uses the mean of its readings of a cell. A dust storm shortens their
   range.
 - **Sky:** one noisy reading per step. The usual sky is calibrated over 10 readings at the start.
+- **Ground:** the inertial sensors feel the tremor within 2 cells of the rocks' zone and the tilt within 1 cell of a
+  breaking rim; the rover does not know the zone, only what it feels.
 - **Short-term memory** keeps the terrain and the sky of the last 5 steps.
 
 ### 7.3 Homeostat
@@ -810,12 +984,19 @@ crossed the threshold.
 acute or slip alarm:     I = clamp(S_inst / 110, 0.5, 1)
 accumulated stress:      I = 0.35
 preceding terrain:       I_context = 0.5 · I · exp(−exposures / 3), skipped below 0.15
-with time:               I_effective = I · exp(−0.005 · age)
+with time:               I_effective = I · f / (1 − 0.8 · I + 0.8 · I · f),  f = exp(−0.005 · age)
 route cost:              fear_cost = 30 · I_effective
 ```
 
 Repeated imprints of the same terrain add up (to at most 1), so a fear grows with experience; a terrain can be imprinted
 again once its fear is below 0.8. `graded_fear = False` restores the all-or-nothing imprint.
+
+**Fading.** A fear fades by 0.005 · (1 − 0.8 · I) of itself per step (`fear_decay`, `fear_persistence`): the
+stronger it is, the slower it fades, and the faster once it has grown weak. Strong emotional experiences are
+consolidated more strongly and remembered longer (McGaugh 2004). Since 18 December a full fear, after an overturn,
+halves in about 358 steps instead of 139 and stays above the retreat threshold 0.5 for most of a 500-step mission. An
+accumulated-stress fear (0.35) halves in about 174 steps instead of 139. `fear_persistence = 0` restores the plain
+exponential decay used before.
 
 **Retreat.** On a cell with fear ≥ 0.5 the rover steps back to a neighbour it fears less than that:
 
@@ -834,8 +1015,9 @@ again once its fear is below 0.8. `graded_fear = False` restores the all-or-noth
 
 ### 7.5 Conditioned fear of the sky sign
 
-An extension of the papers (`ConditionedFearConfig`), used by `emotional`, `swarm_emotional` and `hybrid` when meteors
-are on.
+An extension of the papers (`ConditionedFearConfig`), used by `emotional`, `swarm_emotional` and `hybrid` when a hazard
+is on. The meteor sign and the dark sky of a storm are two signs, learnt apart: a rover that has learnt one does not
+fear the other (`tests/test_storms.py`).
 
 **Recognising the sign.** A reading further from the usual sky than the *sky margin* (recognition tolerance + three
 deviations of the camera noise, `fear_rgb_tolerance + 3σ√3`) is a changed sky. Only a changed sky is kept in short-term
@@ -844,11 +1026,13 @@ margin, and its record follows the mean of its readings, so camera noise does no
 
 **Learning.** Each sign has one association V between 0 and 1. A rover learns at most once per sky event:
 
-- *One-act:* a homeostat alarm caused by a meteor hit while the sign is in short-term memory imprints it,
-  `V ← min(1, V + intensity)`. In practice this is a hit one cell away; a direct hit destroys the rover
+- *One-act:* a homeostat alarm caused by a meteor or lightning hit while the sign is in short-term memory imprints it,
+  `V ← min(1, V + intensity)`. For meteors this is in practice a hit one cell away; a direct hit destroys the rover
   ([6.10](#610-meteor-showers)).
-- *Gradual:* a shower in the rover's zone within 4 steps of the sign, `V ← V + 0.35·(1 − V)`.
-- *Extinction:* the sign is gone and no meteors reached the rover, `V ← 0.8·V`.
+- *Paired:* meteors or lightning within reach of the rover within 4 steps of the sign, `V ← V + 0.75·(1 − V)`. One
+  pairing gives 0.75, above the response threshold 0.5, so the next sign alone already sends the rover to a shelter
+  (one-trial learning, [2.5](#25-classical-conditioning-of-a-warning-sign)).
+- *Extinction:* the sign is gone and nothing reached the rover, `V ← 0.8·V`.
 - *Time:* V fades by 0.001 per step (half-life about 690 steps), slower than the terrain fears: a learned fear is
   long-lasting and weakens mainly by extinction.
 - *Contingency:* a terrain accident under the sign imprints the terrain, not the sign, and a meteor hit imprints the
@@ -857,18 +1041,19 @@ margin, and its record follows the mean of its readings, so camera noise does no
 - *Swarm:* a paired trial is sent by radio once. A peer learns it with a gain of 0.8 instead of extinguishing, but not
   on top of its own pairing for that event.
 
-**Behaviour.** While the sign is seen the fear is V:
+**Behaviour.** While the sign is seen, and then until the danger it warned of is over, the fear is V:
 
 | Situation | Reaction |
 |---|---|
 | V ≥ 0.5 | Drives to the nearest known shelter within 6 moves and waits there. |
 | 0.25 ≤ V < 0.5 | Slows down: waits every other step and does not enter unseen cells. |
-| Meteors fall within reach | Shelters regardless of V (innate response, but without a warning) and stays alert until the shower ends. |
+| Meteors or lightning within reach, V < 0.5 | No flight: only damage and the stress it causes. An alarm caused by a hit imprints the sign; if V rises to 0.5, the rover flees still during this event. |
+| Meteors or lightning within reach, V ≥ 0.5 | Goes on to the shelter, or stays in it, until the event ends. |
 | No shelter known within 6 moves | Goes on with its mission: standing in the open protects from nothing, and driving on may uncover a shelter or leave the zone. |
 
-The sign also adds 40·V to the stress, but this never raises an alarm, so the sign alone does not imprint terrain. The
-way to a shelter never leads through ground the rover would retreat from. For comparison, `fuzzy` knows nothing of the
-sign and shelters only while meteors fall, and `online` never reacts.
+The fear also adds 40·V to the stress, but this never raises an alarm, so the sign alone does not imprint terrain. The
+way to a shelter never leads through ground the rover would retreat from. For comparison, `fuzzy` and `online` have no
+fear module and never shelter, neither on the sign nor while meteors or lightning come down.
 
 Why a shelter and not a retreat as in [2.1](#21-conditioned-anxiety): the papers reverse until the circumstances are no
 longer similar, which works for a dangerous place. Meteors fall anywhere in a zone of radius 8, and in the 3 steps of
@@ -912,24 +1097,55 @@ moves instead of 6 changed nothing.
   55.5%), mostly to worn wheels late in the mission.
 - **Turning:** every change of heading costs skid work ([6.5](#65-traction-and-energy)).
 
+### 7.8 Conditioned fear of the tremor and the tilt
+
+The tremor before rocks fall and the tilt before an edge breaks off are learnt like the sky sign, with the same rules
+and parameters ([7.5](#75-conditioned-fear-of-the-sky-sign)); each rover keeps one association V per signal
+(`src/agents/cues.py`):
+
+- **Trial:** it opens when the signal is first felt in an event. It is paired when the danger of that event comes
+  within reach of the rover (the zone and the cells next to it) or into sight of its cameras, or hits it, and it closes
+  unpaired when the signal is gone, `warning_steps + 1` steps have passed and nothing came.
+- **Seen, not suffered:** a rover that got away in time sees the rocks fall where it stood, so the trial is still
+  paired and the fear stays. Only a signal followed by nothing extinguishes it
+  ([2.6](#26-unconditioned-and-conditioned-fear)).
+- **One act:** an alarm caused by rocks or by a fall with the edge, while the signal is in short-term memory, imprints
+  the signal. A fall always does: its stress is 4 × 30 + 4 × 20 = 200, far above `S_crit` = 55.
+- **Swarm:** a paired trial is sent by radio, as for the sign.
+- **Response:** from V ≥ 0.5 the felt signal alone takes the rover away from the walls, to the nearest known cell with
+  no known steep slope within 1 move (within 2 moves after a tremor: past the run-out of the rocks and the cell they
+  splash), at most 6 moves away and never through ground it would retreat from. Below 0.5 it drives on; there is no
+  slowing down, because the danger is local.
+- **Until the danger is over:** the fear of a learnt signal, and the flight, last as long as the danger it warned of.
+  Rocks falling or an edge breaking without a learnt signal cause damage and stress, but no flight.
+- **Order:** away from a wall comes before a shelter from the sky, and both before charging.
+
+`tests/test_wall_hazards.py` follows the whole chain: after one avalanche the tremor alone takes the rover away from
+the foot of the wall (V = 0.75), it sees the rocks fall and V still grows (0.94); after three tremors without rocks V
+falls below 0.5 (0.75, 0.6, 0.48) and the fourth tremor no longer moves it. A rover that does not fear the tilt falls with the edge, and the fall imprints the tilt
+in one act; a rover that fears it leaves the rim on the tilt alone.
+
 ## 8. Navigation Strategies
 
 ### 8.1 Available strategies
 
 All variants use the same control, sensors and planners. They differ in what they add to the cost of a cell, in when
-they retreat and in how they react to the sky (`src/navigation/strategies.py`):
+they retreat and in how they react to the sudden hazards (`src/navigation/strategies.py`):
 
-| `--navigation-mode` | Extra route cost | Retreat | Sky sign and meteors |
+| `--navigation-mode` | Extra route cost | Retreat | Warning signals and dangers (`hazard_response`) |
 |---|---|---|---|
-| `online` (plain) | none | never | no reaction |
-| `emotional` (anxiety) | learned fear | fear ≥ 0.5 | learns the sign; shelters from falling meteors |
+| `online` (plain) | none | never | no reaction (`none`) |
+| `emotional` (anxiety) | learned fear | fear ≥ 0.5 | learns the signals; their conditioned fear makes it flee (`conditioned`) |
 | `swarm_emotional` | learned fear, also received by radio | fear ≥ 0.5 | as above, and learns from peers |
-| `fuzzy` | caution from expert rules | retreat rule ≥ 0.5 | ignores the sign; shelters from falling meteors |
-| `hybrid` | caution from expert rules | retreat rule ≥ 0.5 | learns the sign as `emotional`; shelters from falling meteors |
+| `fuzzy` | caution from expert rules | retreat rule ≥ 0.5 | no reaction (`none`): no fear module |
+| `hybrid` | caution from expert rules | retreat rule ≥ 0.5 | as `emotional` (`conditioned`) |
 | `scaffold` | – | – | non-scientific walker for tests of the pipeline |
 
-`hybrid` is `fuzzy` with the sky response of `emotional`: without sky events it drives exactly like `fuzzy`, step for
-step (`tests/test_conditioned_fear_behavior.py`). It has no fear of the terrain.
+To flee is to go to the rocks from meteors and lightning, and away from the wall from rocks and a breaking edge. With
+`--no-conditioned-fear` a rover never flees (`none`, the study's control). The fuzzy rules value only the
+terrain, so `fuzzy` reacts to no sudden hazard.
+`hybrid` is `fuzzy` with the fear module of `emotional` for the sudden hazards: without hazards it drives exactly like
+`fuzzy`, step for step (`tests/test_conditioned_fear_behavior.py`). It has no fear of the terrain.
 
 ### 8.2 Route cost
 
@@ -958,7 +1174,7 @@ completion: the energy spread is similar for all terrains, so the risk premium h
 
 ### 8.3 Goal navigation
 
-Every variant uses **LSS-LRTA\*** (Koenig & Sun 2009); [2.8](#28-route-search-without-a-map) gives the idea. `h` starts
+Every variant uses **LSS-LRTA\*** (Koenig & Sun 2009); [2.9](#29-route-search-without-a-map) gives the idea. `h` starts
 as the hex distance to the goal. Before every step the rover
 
 1. searches `lrta_lookahead = 100` cells around itself with A\* over the terrain it knows (unknown cells cost 1, known
@@ -1040,24 +1256,27 @@ accident. The comparison shows the price of learning from experience.
 
 The target model gives each mechanism the hazards it is good at:
 
-| | Known hazards (terrain) | Unexpected hazards (meteor shower) |
+| | Known hazards (terrain) | Unexpected hazards (the four sudden hazards) |
 |---|---|---|
-| `fuzzy` | expert rules | none: the rules know nothing of the sign; shelters only from falling meteors |
-| `emotional`, `swarm_emotional` | learned fear | learned fear |
-| **`hybrid`** | **expert rules** | **learned fear** |
+| `fuzzy` | expert rules | nothing: the rules know nothing of the sudden hazards, and the rover has no fear module |
+| `emotional`, `swarm_emotional` | learned fear | conditioned fear |
+| **`hybrid`** | **expert rules** | **conditioned fear** |
 
 The results support this division. On the terrain the rules are far better than learning, because the first lesson about
 a steep slope can end the mission (94–97% of fuzzy rovers survive exploration, 37–47% of anxious ones). Rules cannot
 cover a hazard nobody thought of, which is the argument of Bielecki & Bielecki (2025) for conditioning; and a learned
 fear can be unlearned when the sign stops predicting anything, while a fixed rule would keep reacting. In meteor
-showers, with the same fuzzy rules for the terrain, the learnt reaction to the sign keeps 4–6.5 percentage points more
-rovers alive than the innate reaction alone, which is all the `fuzzy` rover has
-([9.3](#93-meteor-showers-and-conditioned-fear)).
+showers, with the same fuzzy rules for the terrain, conditioned fear keeps 9–15 percentage points more rovers alive than
+no reaction, averaged over the densities. Under all four hazards at once on three terrains the hybrid rover survives
+exploration 10.3 points more often than the `fuzzy` rover and goal navigation 5.3 points more often, both significant
+after Holm. It does not complete the route significantly more often ([9.3](#93-sudden-hazards-and-conditioned-fear)).
 
-Reactions, in this order: an event in the sky (meteors within reach or a learnt sign) → charging → retreat from
-dangerous terrain → the mission. So far the sky holds the only unexpected hazard of the simulation; the dust storm with
-lightning, the rock avalanche and the collapse of a ravine edge are demonstrations in the viewer
-([9.6](#96-hazard-scenarios)). What is left is in [TODO.md](TODO.md).
+Reactions, in this order: conditioned fear of a ground signal (away from the wall) → conditioned fear of the sky
+(to the rocks) → charging → retreat from dangerous terrain → the mission. Storms, rock avalanches and
+edge collapses are part of the simulation like the meteor showers
+([6.12](#612-storms-rock-avalanches-and-edge-collapses)); the demonstrations of the viewer stay as they were
+([9.6](#96-hazard-scenarios)). The plan of their scenario tests is in
+[docs/plan_testow_zagrozen.md](docs/plan_testow_zagrozen.md), what is left in [TODO.md](TODO.md).
 
 ### 8.7 Comparing strategies
 
@@ -1104,22 +1323,36 @@ parts:
 - `sensitivity`: `S_crit`, fear weight, fear decay and the safe slope `alpha_safe`, one at a time;
 - `noise`: survival as a function of camera noise;
 - `conditioning` (only on request): meteor showers announced by the sky sign, with acquisition, response and extinction;
-- `meteors` (only on request): survival against the number of meteorites (1–8 per shower step) for three reactions
-  to the sky on the same fuzzy terrain rules: none, the innate response and conditioned fear, in two protocols (5
-  showers and 5 false alarms; 10 showers).
+- `meteors` (only on request): survival against the number of meteorites (1–8 per shower step) for two reactions
+  to the sky on the same fuzzy terrain rules: none and conditioned fear, in two protocols
+  (5 showers and 5 false alarms; 10 showers);
+- `hazards` (only on request): all four sudden hazards at once (meteor showers, storms, rock avalanches, edge
+  collapses) on Mars, the Atacama Desert and the procedural map with a gorge, for the standard (`online`),
+  `emotional`, `fuzzy` and `hybrid` rover (one rover) and the emotional swarm (three), in exploration and goal
+  navigation. The events start at random at
+  the default rates and around the rover (a shower or a storm centred on it, rocks from the walls of a gorge when it is
+  at the bottom, an edge giving way under it), so every event is a trial the rover can learn from. The sky warns 5
+  steps ahead instead of 3, so a rover that has learnt the sign can reach the rocks in time. Survival, route completion,
+  discovered terrain (a box plot over the simulations), hull and wheel condition, rovers lost to each hazard, hits and
+  damage, damage per event, warning signals learnt, the association after each event lived through, reactions to a
+  signal alone, terrain fears, stress, their course over the steps, and paired tests per map (Holm over the table) and
+  over the three maps together; one figure per measure. The part runs all three maps itself, so `--map` does not apply
+  to it.
 
 ```bash
 uv run study --workers 15 --map mars                                     # results/study
 uv run study --workers 15 --map atacama --output results/study_atacama
-uv run study --parts conditioning -n 60 --workers 8 --output results/study_conditioning
-uv run study --parts meteors -n 200 --workers 14 --output results/study_meteors
+uv run study --parts conditioning -n 200 --workers 14 --map mars --output results/study_conditioning_mars
+uv run study --parts meteors -n 200 --workers 14 --map mars --output results/study_meteors_mars
+uv run study --parts hazards -n 200 --workers 14 --output results/study_hazards
+uv run study --parts hazards -n 200 --max-steps 1000 --workers 14 --output results/study_hazards_1000
 ```
 
 | Parameter | Default | Meaning |
 |---|---|---|
 | `-n`, `--runs` | `100` | Simulations per condition and test. |
 | `--sens-runs` | `50` | Simulations per sensitivity point. |
-| `--parts` | `swarm ablation sensitivity noise` | Parts to run; `conditioning` and `meteors` must be named. |
+| `--parts` | `swarm ablation sensitivity noise` | Parts to run; `conditioning`, `meteors` and `hazards` must be named. |
 | `--map`, `--cell-m`, `--gorges`, `--gorge-extent` | `mars`, map default, off, `full` | Terrain. |
 | `--base-seed` | `1000` | First held-out seed. |
 | `--workers` | `4` | Parallel processes. |
@@ -1153,11 +1386,14 @@ on the held-out seeds of `study`. Parameters: `-n` (100), `--base-seed` (0), `--
 
 ## 9. Results and Viewer
 
-The results of this chapter were computed on 15 December 2026 with the present code and use the real maps, the terrain
-physics of chapter 6 and the default parameters of chapters 7 and 8. Survival and route completion are per rover,
-brackets are 95% confidence intervals and p-values are paired (the same maps for every variant). A goal run ends when
-every rover has reached all 3 route points. 9.1 and 9.2 run without meteor showers, 9.3 with them. The full reports are
-written to `results/`, which is not in git; run the commands of [8.7](#87-comparing-strategies) to get them.
+The results of this chapter were computed on 15 December 2026, those with the sudden hazards in 9.3 on 28 December. They
+use the real maps, the terrain physics of chapter 6 and the default parameters of chapters 7 and 8. Survival and route
+completion are per rover, brackets are 95% confidence intervals and p-values are paired (the same maps for every
+variant). A goal run ends when every rover has reached all 3 route points. 9.1 and 9.2 run without sudden hazards, 9.3
+with them. The full reports are written to `results/`, which is not in git; run the commands of
+[8.7](#87-comparing-strategies) to get them. Only 9.3 uses the slower fading of strong terrain fears
+([7.4](#74-fear-memory-and-retreat)); in 9.1 and 9.2 the fears of the anxious rovers fade plainly exponentially, as before
+18 December.
 
 **Parameter choice.** A grid search on seeds 0–99 (`S_crit` ∈ {30, 40, 50}, `fear_weight` ∈ {20, 30, 50}, `alpha_safe` ∈
 {18, 20, 22}) found no combination better than the noise of 100 maps. `S_crit` was later raised from 40 to 55 and
@@ -1257,74 +1493,157 @@ What holds and what does not:
 
 For comparison, the papers report survival of 42% → 73% (2017) and 33% → 77% (2025) without and with anxiety.
 
-### 9.3 Meteor showers and conditioned fear
+### 9.3 Sudden hazards and conditioned fear
+
+All results of this section were computed on 28 December 2026 with the present model: only conditioned fear triggers the
+flight ([2.6](#26-unconditioned-and-conditioned-fear)), one pairing is enough to learn a signal, and the fuzzy rover has
+no fear module. Every condition has 200 simulations per map on seeds 1000–1199. The gorge map is the procedural map with
+`--gorges`.
 
 #### Conditioning study
 
-`uv run study --parts conditioning -n 60` on each map, seeds 1000–1059, run on 15 December 2026. Exploration with four
-showers announced by the sign (steps 30, 80, 130, 180), five signs without a shower (230–430) and a last shower at 480,
-each around a rover, with 2 meteorites per step and the impact field of [6.10](#610-meteor-showers). *Exposed steps*
-are steps out of shelter with meteors within reach, per shower a rover faced while it was operational.
+`uv run study --parts conditioning -n 200` on each map: 1,200 simulations per map. Exploration with four showers
+announced by the sign (steps 30, 80, 130, 180), five signs without a shower (230–430) and a last shower at 480, each
+around a rover, with 2 meteorites per step and the impact field of [6.10](#610-meteor-showers). *Exposed steps* are steps
+out of shelter with meteors within reach, per shower after the first one (showers 2–4) that a rover faced while it was
+operational. Mars / Atacama / gorge map:
 
-| Condition | Mars: survival | Mars: exposed, sign learnt | Mars: exposed, after extinction | Mars: shelter steps per false alarm | Atacama: survival | Atacama: exposed, sign learnt | Atacama: exposed, after extinction | Atacama: shelter steps per false alarm |
-|---|---|---:|---:|---:|---|---:|---:|---:|
-| Plain ×1 | 0% | 7.24 | – | 0 | 0% | 7.48 | – | 0 |
-| Fuzzy rules ×1 | 73% | 2.25 | 2.00 | 0 | 58% | 3.97 | 4.64 | 0 |
-| Anxiety ×1, innate response only | 8% | 2.61 | 0.67 | 0 | 18% | 3.63 | 5.00 | 0 |
-| Anxiety ×1 + conditioning | 18% | 1.92 | 2.90 | 1.67 | 17% | 3.03 | 5.00 | 1.31 |
-| Swarm ×3 + conditioning | 43% | 1.72 | 2.18 | 1.06 | 39% | 2.81 | 3.47 | 0.67 |
+| Condition | Survival | Exposed steps, sign learnt | Shelter steps per false alarm |
+|---|---|---|---|
+| Plain ×1 | 0% / 0.5% / 0% | 6.94 / 7.41 / 6.63 | 0 |
+| Fuzzy rules ×1 | 49.5% / 40.0% / 61.5% | 6.70 / 7.14 / 6.59 | 0 |
+| Anxiety ×1, no conditioning | 7.5% / 9.0% / 34.5% | 6.59 / 7.21 / 6.86 | 0 |
+| Anxiety ×1 + conditioning | 17.0% / 15.5% / 41.5% | 1.63 / 3.36 / 2.99 | 1.66 / 1.25 / 2.15 |
+| Swarm ×3 + conditioning | 45.8% / 38.8% / 67.0% | 1.72 / 2.72 / 2.03 | 1.47 / 1.01 / 0.88 |
+| Hybrid ×1 + conditioning | **70.5%** / **54.5%** / **77.0%** | 1.42 / 2.80 / 2.47 | 1.62 / 1.20 / 1.45 |
 
-- **The sign is learnt and unlearnt:** among the conditioned rovers still operational, the mean association V rises to
-  0.85 on Mars and 0.76 in the Atacama after four showers and falls to 0.26 and 0.31 after five false alarms; the last
-  shower raises it again (0.57 and 0.46 at step 500, with 10–11 rovers left). A destroyed rover keeps its last V, so it
-  is left out of this mean.
-- **A learnt sign protects:** with the sign learnt, the conditioned rover is out of shelter for 1.92 steps per shower
-  instead of 2.61 on Mars (paired −0.69, p = 0.011 after Holm). In the Atacama, which has fewer shelters, the
-  difference is smaller and not significant (3.03 instead of 3.53, p = 0.12 after Holm). Too few rovers reach the last
-  shower (3–10 per anxious condition) to test what the extinction changes.
-- **Its price is the false alarms:** per false alarm the conditioned rover spends 1.3–1.7 steps in shelter, the fuzzy
-  rover, whose rules know nothing of the sign, none (p < 0.001 on Mars, p = 0.012 in the Atacama, after Holm). With
-  the sign learnt the fuzzy rover is not significantly more exposed than the conditioned one on either map.
-- **Survival depends mostly on the terrain, the losses of the fuzzy rover on the sky:** of the anxious rovers lost,
-  22–29% fell to meteorites on Mars and 44–51% in the Atacama, the others to the terrain, which they learn from
-  accidents. The fuzzy rover survives most often (73% and 58%), and what it loses, it loses almost only to meteorites
-  (14 of 16 on Mars, 23 of 25 in the Atacama). 60 maps are too few to compare the survival of the conditioned rover
-  with the innate response; the study below does it on 200 maps, with the same terrain rules for every reaction.
+- **The sign is learnt in one shower and unlearnt by false alarms:** among the hybrid rovers still operational on Mars,
+  the mean association V is 0.76 after the first shower and 0.94 after four, then 0.75, 0.61, 0.51, 0.44 and 0.39 after
+  the five false alarms. The last shower raises it to 0.65.
+- **A learnt sign protects:** without conditioning the anxious rover does not flee and is exposed as long as the plain
+  one; with it the exposure falls by 4.8 / 3.6 / 3.5 steps per shower (paired, p < 0.001 after Holm on every map) and
+  the damage per shower by 8.1 / 6.1 / 4.5 hull points (p < 0.001).
+- **The hybrid rover survives most often:** 21 / 14.5 / 15.5 points more often than the fuzzy one (p < 0.001 / 0.002 /
+  < 0.001 after Holm).
+- **The price is the false alarms:** 1.2–1.6 steps in shelter per false alarm for the hybrid rover, none for a rover
+  that does not know the sign.
+- **What the extinction changes cannot be tested:** at most two pairs of anxious rovers reach the last shower.
 
 #### Survival against the number of meteorites
 
-`uv run study --parts meteors -n 200` on each map, seeds 1000–1199, run on 15 December 2026: 7,200 simulations per map.
-One rover explores with 1, 2, 3, 4, 6 or 8 meteorites per shower step (8 to 64 per shower), each shower around it and
-announced by the sign. Two protocols: the one above (5 showers and 5 false alarms) and 10 showers without false alarms.
-All three conditions judge the terrain by the same fuzzy rules and differ only in the reaction to the sky: none, the
-innate response (shelter while meteors fall within reach; the `fuzzy` rover reacts so, since its rules know nothing of
-the sign) and conditioned fear (`hybrid`: also on the learnt sign).
+`uv run study --parts meteors -n 200` on each map: 4,800 simulations per map. One rover explores with 1, 2, 3, 4, 6 or 8
+meteorites per shower step (8 to 64 per shower), each shower around it and announced by the sign. Two protocols: the one
+above (5 showers and 5 false alarms) and 10 showers without false alarms. Both conditions judge the terrain by the same
+fuzzy rules and differ only in the reaction to the sky: none (as the `fuzzy` rover) or conditioned fear (`hybrid`).
 
-Survival at the default 2 meteorites per step, and averaged over all six densities (Mars / Atacama):
+Survival at the default 2 meteorites per step, and averaged over all six densities (Mars / Atacama / gorge map):
 
 | Reaction to the sky | 5 showers + 5 false alarms, 2 per step | 10 showers, 2 per step | 5 + 5, mean of 1–8 | 10 showers, mean of 1–8 |
 |---|---|---|---|---|
-| None | 49.5% / 40.0% | 24.5% / 20.5% | 28.8% / 24.9% | 19.9% / 14.4% |
-| Innate response only (as `fuzzy`) | 71.0% / 55.5% | 41.0% / 26.0% | 45.0% / 34.1% | 28.3% / 20.9% |
-| Conditioned fear (`hybrid`) | **75.0%** / **62.0%** | **52.0%** / **35.0%** | **51.5%** / **39.4%** | **34.2%** / **24.7%** |
+| None (as `fuzzy`) | 49.5% / 40.0% / 61.5% | 24.5% / 20.5% / 51.0% | 28.8% / 24.9% / 45.2% | 19.9% / 14.4% / 41.5% |
+| Conditioned fear (`hybrid`) | **70.5%** / **54.5%** / **77.0%** | **43.0%** / **31.5%** / **69.5%** | **44.1%** / **34.8%** / **55.6%** | **31.8%** / **25.0%** / **50.2%** |
 
-- **Every reaction helps, and conditioned fear more than the innate one.** Averaged over the densities (Wilcoxon over
-  the maps, Holm within each protocol), the innate response adds 6.5–16 percentage points to no reaction, and
-  conditioned fear another 5.3–6.5 (5 + 5) and 3.8–5.8 (10 showers), all p ≤ 0.014. At a single density 200 maps are
-  mostly too few to show the difference between conditioned fear and the innate response (McNemar: significant in 2
-  of the 24 cases); it shows across the densities.
-- **Anticipation shortens the exposure:** at 2 meteorites per step the conditioned rover is out of shelter for 2.0–2.2
-  steps per shower on Mars and 3.5–3.6 in the Atacama, against 2.7–2.8 and 4.1 with the innate response and 6.8–7.2
-  with none.
-- **Its price is the false alarms:** at 2 per step the conditioned rover spends 1.3 steps in shelter per false alarm on
-  Mars and 1.1 in the Atacama; the innate response, and so the `fuzzy` rover, none.
-- **Fewer shelters, smaller gain:** the Atacama has fewer shelters (117 cells per map against 193 on Mars, seeds
-  1000–1009), and both the survival and the gain of conditioned fear are lower there.
-- **Denser showers do not separate the reactions better:** at 6–8 meteorites per step every reaction loses most rovers
-  (at most 25% survive). With 10 showers the gap between conditioned fear and the innate response is largest at 2 per
-  step (+11 points on Mars, +9 in the Atacama), so 2 stays the default (`MeteorConfig.intensity`).
-- **Against the earlier rules** (shelters also by steep slopes, fragments up to 2 cells), survival is lower for every
-  reaction, and the gain of conditioned fear over the innate response shrank from 7–9 to 4–6.5 points.
+- **Conditioned fear helps on every map:** averaged over the densities by 15.3 / 9.8 / 10.3 points (5 + 5) and 11.8 /
+  10.6 / 8.7 points (10 showers), all p < 0.001 (Wilcoxon over the maps, Holm within each protocol). At a single density
+  21 of the 36 differences are significant (McNemar, Holm); none is negative.
+- **It shortens the exposure:** at 2 meteorites per step the conditioned rover is out of shelter for 2.6–3.2 steps per
+  shower on Mars, 4.1–4.5 in the Atacama and 4.0–4.1 on the gorge map, against 6.7–7.2 with no reaction. This counts
+  every shower, also the first one, which finds a rover that does not know the sign.
+- **Very dense showers leave little to gain:** at 8 meteorites per step at most 21% survive and conditioned fear adds
+  1.5–4.5 points. With false alarms the gain is largest at 3 per step (+22 to +24.5 points on every map).
+
+#### All four hazards on three terrains
+
+`uv run study --parts hazards -n 200`: 6,000 simulations. The rovers explore or drive to their goal on Mars (Jezero
+crater), in the Atacama Desert and on the procedural map with a gorge, under meteor showers, storms, rock avalanches and
+edge collapses at once. The events start at random at the default rates, each at a rover, so every event is a trial it
+can learn from: a shower or a storm is centred on it, rocks fall from the walls of a gorge while it is at the bottom, an
+edge gives way under it. The sky warns 5 steps before a shower or a storm instead of 3 (the part `hazards` in
+[8.7](#87-comparing-strategies)). An event comes every 72 steps or so. The rover types differ as in
+[8.1](#81-available-strategies): the standard rover (`online`) and the `fuzzy` rover have no fear module and do not react
+to the hazards; the `emotional` rover, the swarm of three emotional rovers and the `hybrid` rover learn the four warning
+signals (sky sign, storm sky, tremor, tilt) and flee once a learnt signal evokes fear. The fuzzy and hybrid rovers judge
+the terrain by the same expert rules, so the difference between them is what conditioned fear gives.
+
+Survival per rover. The last column is the paired difference between the hybrid and the fuzzy rover in percentage points
+(McNemar; Holm over the 60 tests of the per-terrain table, and within the 20 tests over the three terrains together,
+whose pairs are the same terrain and seed):
+
+| Terrain | Mission | Standard | Emotional | Swarm (3) | Fuzzy | Hybrid | Hybrid − fuzzy |
+|---|---|---|---|---|---|---|---|
+| Mars (Jezero crater) | Exploration | 1.5% | 26.0% | 50.0% | 61.0% | **73.0%** | +12.0 (p = 0.004; 0.10 after Holm) |
+| Mars (Jezero crater) | Goal navigation | 34.5% | 54.0% | 66.2% | 65.5% | **67.5%** | +2.0 (p = 0.50) |
+| Atacama Desert | Exploration | 1.0% | 21.5% | 44.7% | 55.5% | **63.5%** | +8.0 (p = 0.036; 0.66 after Holm) |
+| Atacama Desert | Goal navigation | 39.5% | 37.5% | 46.3% | 52.5% | **56.0%** | +3.5 (p = 0.31) |
+| Procedural gorge | Exploration | 0% | 40.0% | 67.5% | 68.5% | **79.5%** | +11.0 (p = 0.001; 0.033 after Holm) |
+| Procedural gorge | Goal navigation | 8.5% | 6.5% | 5.8% | 25.0% | **35.5%** | +10.5 (p < 0.001; 0.020 after Holm) |
+| All three | Exploration | 0.8% | 29.2% | 54.1% | 61.7% | **72.0%** | +10.3 (p < 0.001 after Holm) |
+| All three | Goal navigation | 27.5% | 32.7% | 39.4% | 47.7% | **53.0%** | +5.3 (p = 0.001; 0.008 after Holm) |
+
+- **Conditioned fear keeps more rovers alive.** Over the three terrains the hybrid rover survives both missions
+  significantly more often than the fuzzy one. Of the 1,200 pairs only the hybrid rover survived in 174 and only the
+  fuzzy one in 80; 384 pairs ended the same (survival, terrain discovered, steps).
+- **The gap grows with the mission:** 0.7 points of exploration survival at step 100, 4.2 at step 200, 7.5 at step 300
+  and 10.3 at the end (`plots/hazard_survival.png`). The first event of each kind finds a rover that does not know the
+  signal, so fear works from the second one on.
+- **It does not finish the route more often.** 45.2% of the hybrid and 44.0% of the fuzzy rovers complete it (p = 0.69
+  after Holm). The hybrid rover spends 11.6 steps per mission in shelter, and 47 of its rovers were still on the way at
+  step 500 (fuzzy: 22).
+- **The terrain discovered is not significantly larger after 500 steps:** 36.6% against 35.0% (p = 0.15 after Holm). The
+  fuzzy rover, which never stops in a shelter, is slightly ahead until about step 350.
+- **The gain comes from the sky.** Over both missions the hybrid rover loses 15.2% of its rovers to meteorites (fuzzy
+  20.9%), 3.8% to lightning (4.9%), 1.0% to rocks (0.8%), 3.8% to edge collapses (4.6%) and 13.7% to the terrain
+  (14.2%). It stays out of shelter for 3.7 steps of a shower instead of 6.3 and loses 18.6 hull points per shower instead
+  of 24.8, 10.6 per storm (hull and battery) instead of 13.8. It falls with 21% of the edge collapses instead of 25%: an
+  edge breaks within one step, so only the learnt tilt helps there.
+- **One pairing is enough.** Every rover that lived through its first shower knows the sky sign afterwards (V = 0.79 on
+  average in the emotional rover and 0.80 in the hybrid one). The same holds for the storm sky (0.81 and 0.80) and the
+  tilt (0.83 and 0.82); for the tremor in 96% and 94% (0.75 and 0.71), as a rover that feels the tremor at the edge of
+  the zone and sees no rock fall makes an unpaired trial. After the second event the association is 0.87–0.93
+  (`plots/hazard_learning.png`). On the signal alone, before the danger comes, the hybrid rover answers 43% of the
+  showers, 27% of the storms, 21% of the rockfalls and 19% of the edge collapses.
+- **The terrain rules matter most.** The standard and emotional rovers and the swarm lose 67%, 45% and 39% of their
+  rovers to the terrain, the fuzzy and hybrid ones 14%. With no reaction to the hazards at all, the fuzzy rover still
+  survives exploration 32.5 points more often than the emotional one. The hybrid rover survives exploration 39.5–47
+  points more often than the emotional one on every terrain (p < 0.001 after Holm).
+- **The swarm discovers most:** three rovers with a shared map discover 44.6% of the terrain; per rover they survive
+  exploration 24.9 points more often than a single emotional rover (p < 0.001 after Holm). In goal navigation the
+  difference is not significant.
+- **The rules keep the wheels, fear keeps the hull.** In exploration the rovers still operational at step 250 have 91%
+  of their wheels with the fuzzy rules and 50–65% without them; of the hull the hybrid rover has 66%, the fuzzy one 61%,
+  the emotional one 54% and the standard one 47%.
+- **Goal navigation on the gorge map is the hardest:** 5.8–35.5% survive it, and the terrain takes 34–83.5% of the
+  rovers.
+
+#### Longer missions
+
+`uv run study --parts hazards -n 200 --max-steps 1000` repeats the part with twice the step limit; the first 500 steps are
+the same. Over the three terrains (fuzzy → hybrid; p after Holm):
+
+| Measure | 500 steps | 1000 steps |
+|---|---|---|
+| Survival, exploration | 61.7% → 72.0% (p < 0.001) | 57.5% → 66.8% (p < 0.001) |
+| Terrain discovered | 35.0% → 36.6% (p = 0.15) | 36.2% → 39.8% (p < 0.001) |
+| Survival, goal navigation | 47.7% → 53.0% (p = 0.008) | 45.2% → 47.5% (p = 0.41) |
+| Route completed | 44.0% → 45.2% (p = 0.69) | 45.2% → 47.5% (p = 0.41) |
+
+In exploration the advantage in survival stays and the one in the terrain discovered becomes significant. In goal
+navigation every surviving fuzzy and hybrid rover reaches the goal within 1000 steps, and the difference between them is
+no longer significant: part of the gain at step 500 were rovers still on the way, some of which were lost later.
+
+The full reports are `results/study_hazards/report.md` and `results/study_hazards_1000/report.md`, with one figure per measure in `plots/`; each shows the value at
+the end of the mission per terrain and, where it has one, its course over the steps:
+
+| Figure | Contents |
+|---|---|
+| `hazard_survival.png` | Rovers that survived, and rovers operational over the steps (both missions). |
+| `hazard_route.png` | Route completed in goal navigation. |
+| `hazard_coverage.png` | Terrain discovered in exploration: a box plot of the simulations at the end per terrain and rover type (median, quartiles, each simulation a dot), and the mean over the steps. |
+| `hazard_hull.png`, `hazard_wheels.png` | Hull and wheel condition [%]: of the survivors at the end, and of the rovers still operational over the steps. |
+| `hazard_stress.png` | Mean stress over the mission and over the steps. |
+| `hazard_fears.png` | Warning signals learnt (of four) and terrain fears per rover. |
+| `hazard_learning.png` | Association with each warning signal after the 1st, 2nd, ... event of its hazard the rover lived through, and over the steps, with the response threshold. |
+| `hazard_damage.png` | Per hazard: rovers lost, damage per event, events answered on the signal alone. |
 
 ### 9.4 Output files
 
@@ -1345,7 +1664,9 @@ Survival at the default 2 meteorites per step, and averaged over all six densiti
 The other commands:
 
 - `study`: `results/study/` with `report.md`, `episodes.csv`, `run.json` (number of simulations and run time), one
-  table and one figure per part (`meteors.csv`, `meteor_tests.csv` and `plots/meteors.png` for the part `meteors`).
+  table and one figure per part (`meteors.csv`, `meteor_tests.csv` and `plots/meteors.png` for the part `meteors`;
+  `hazards.csv`, `hazard_tests.csv`, `hazard_tests_pooled.csv`, `hazard_curves.csv` and one figure per measure for
+  the part `hazards`).
 - `batch-run`: `results/main/` with `report.md`, `episodes.csv`, `steps.csv`, `agent_steps.csv`, `summary.csv`, the
   configuration (`config.json`), the versions and the commit (`environment.json`) and figures.
 - `tune`: `results/tuning/` with `report.md`, `episodes.csv`, `per_map.csv` and `grid.csv`.
@@ -1369,44 +1690,56 @@ The page served by `uv run server` needs WebGL and an internet connection (three
 - **Panel:** play, pause, single step, reset and speed; for every rover its status, battery, stress, wheels, hull and
   number of fears.
 - **Tooltips:** the terrain of a cell; for a rover its state, sensors, own and received fears, the last action with its
-  reason, and its association with the sky sign.
+  reason, and its associations with the sky sign and with the tremor and the tilt.
 - **Rover statuses:** `active`, `charging`, `recovering`, `digging_out`, `overturned`, `destroyed`, `goal_reached`,
   `exploration_complete`, `no_path`, `blocked`.
 
 - **Gorges** (only on a gorge map): an overlay of floor, walls and ramps and a vertical exaggeration of 1–3×.
 
-Meteor showers are on in the viewer unless it was started with `--no-meteors`
-([4.3](#43-meteor-showers-and-conditioned-fear)):
+The four hazards are on in the viewer unless it was started with `--no-meteors`, `--no-storms`, `--no-rockfalls` or
+`--no-collapses` ([4.3](#43-sudden-hazards-and-conditioned-fear)):
 
-- The hazard panel starts a shower, or the sign alone, around the selected rover ([9.6](#96-hazard-scenarios)).
-- The sky changes colour and flashes during the warning, and the bolides of the simulated impacts fall in the scene.
-  Each impact shows its impact field on the ground for a moment: red for the cell hit, orange one cell away, yellow two
-  cells away and pale yellow three cells away ([6.10](#610-meteor-showers)).
-- **Shelters** (on by default) outlines every shelter cell in blue. A rover driving to a shelter gets a dashed line to
-  the chosen cell, a rover waiting in it a filled blue hexagon, and a rover with no shelter in reach, which drives on,
-  an orange one.
-- A lost rover shows its cause in the panel: meteorite, hull, wheels, battery or overturned.
+- The hazard panel starts a hazard, or its warning signal alone, around the selected rover ([9.6](#96-hazard-scenarios)).
+- **Meteors:** the sky changes colour and flashes during the warning, and the bolides of the simulated impacts fall in
+  the scene. Each impact shows its impact field on the ground for a moment: red for the cell hit, orange one cell away,
+  yellow two cells away and pale yellow three cells away ([6.10](#610-meteor-showers)).
+- **Storm:** the sky darkens and turns violet during the warning; then dust, fog and a bolt for every simulated strike,
+  on the rover that drew it.
+- **Rock avalanche:** the camera shakes and dust rises at the foot of the wall while the ground trembles; then rocks
+  come down from the nearest steep wall onto every cell the simulation hit. **Edge collapse:** sparks and crumbs on the
+  cracking rim, then a burst of dust and debris where it breaks off.
+- **Changes of the terrain:** a boulder left by rocks appears on its cell and a broken edge sinks (on a gorge map it is
+  marked by a dark patch); a reset puts the terrain back.
+- **Shelters** (on by default, with meteors or storms on) outlines every shelter cell in blue, also the new ones next to
+  a fallen boulder. A rover driving to a shelter gets a dashed line to the chosen cell, a rover waiting in it a filled
+  blue hexagon, and a rover with no shelter in reach, which drives on, an orange one. A rover getting away from a wall
+  gets the same line and marker in green.
+- A lost rover shows its cause in the panel: meteorite, lightning, rocks, collapsing edge, hull, wheels, battery or
+  overturned.
 
 ### 9.6 Hazard scenarios
 
 The panel **HAZARDS · CONDITIONED FEAR** at the bottom left (`server/js/hazards/`) has two parts.
 
-**In the simulation.** *Meteor shower* starts a warning followed by a shower around the rover selected in the simulation
-panel, *Sign only (false alarm)* the warning alone. Both act on the Python simulation: the rover reacts by its mode,
-without any scripting. While the event lasts the panel follows that rover:
+**In the simulation.** Two buttons per hazard: *Meteor shower* / *Sign only (false alarm)*, *Storm* / *Dark sky only*,
+*Rock avalanche* / *Tremor only*, *Edge collapse* / *Tilt only*. The first starts the warning followed by the danger
+around the rover selected in the simulation panel (rocks at the foot, a collapse on the rim of the wall nearest to it),
+the second the warning alone. They act on the Python simulation: the rover reacts by its mode, without any scripting.
+While the event lasts the panel follows that rover:
 
 | Row | Shows |
 |---|---|
-| Short-term memory | what the rover reads in the sky now: the usual sky, the sign, or meteors falling within reach |
-| Fear memory | the association V with the sign, with a mark at the response threshold 0.5 |
-| Response | what the rover does: none, slows down (fear 0.25–0.5), drives to a shelter, waits in it, drives on without a shelter |
-| Hull | the hull and the meteor hits of this event |
+| Short-term memory | what the rover senses now: the usual sky, the sign or the dark sky, the danger within reach; the still, trembling or tilting ground |
+| Fear memory | the association V with the signal of this hazard, with a mark at the response threshold 0.5 |
+| Response | what the rover does: none, slows down (sky, fear 0.25–0.5), drives to a shelter, waits in it, drives on without a shelter, drives away from the wall, holds clear of it |
+| Hull | the hull and the hits of this hazard |
 
-A log under it lists the events: warning, shower, hits with their distance, the imprint of the sign (one act, paired
-or by radio) and its extinction. The buttons are disabled while a sky event is under way, after the run has finished
-and with `--no-meteors`.
+A log under it lists the events: warning, danger, hits, falls, the imprint of a signal (one act, paired or by radio)
+and its extinction. A button is disabled while an event of its hazard is under way (for the sky: any sky event), after
+the run has finished, when the hazard is switched off, and for the walls on a map without steep walls.
 
-**Demonstrations.** Three scripted accidents with a rover of its own, display only: they do not change the simulation.
+**Demonstrations.** Three scripted accidents with a rover of its own, display only: they do not change the simulation
+and show the algorithm of [2.1](#21-conditioned-anxiety) step by step.
 
 | Demonstration | Signs before the accident | Accident |
 |---|---|---|
@@ -1423,7 +1756,8 @@ next to the rover; the two ravine demonstrations carve it by themselves. *Stop* 
 fills the ravine and clears what was learnt.
 
 The scenarios, and five more that are only described (stuck in sand, salt marsh, sliding down a slope, deep shadow,
-wheel damage), are in [docs/scenariusze_lek_warunkowy.md](docs/scenariusze_lek_warunkowy.md) (Polish).
+wheel damage), are in [docs/scenariusze_lek_warunkowy.md](docs/scenariusze_lek_warunkowy.md), the plan of their test
+runs in [docs/plan_testow_zagrozen.md](docs/plan_testow_zagrozen.md) (both Polish).
 
 ### 9.7 Server API
 
@@ -1436,13 +1770,21 @@ wheel damage), are in [docs/scenariusze_lek_warunkowy.md](docs/scenariusze_lek_w
 | `POST /api/simulation/reset` | Starts again; `{"seed": 7}` changes the map window. |
 | `POST /api/simulation/meteor` | Starts a warning followed by a shower; `{"rover_id": 0}` centres it on that rover. |
 | `POST /api/simulation/false-alarm` | Starts a warning without a shower; `{"rover_id": 0}` as above. |
+| `POST /api/simulation/hazard` | Starts any hazard: `{"kind": "storm", "false_alarm": false, "rover_id": 0}`, `kind` one of `meteor`, `storm`, `rockfall`, `collapse`. |
 
-The last two answer 409 while a sky event is under way, when the run has finished or with `--no-meteors`, and 400 for an
-unknown rover. A snapshot gives for every rover also `loss_cause`, `sees_shower` (meteors within reach) and
-`sky_response` (`none`, `innate`, `conditioned` or `rule`), and for the sky the `response_threshold`, the
+The trigger requests answer 409 while an event of that hazard (for the sky: any sky event) is under way or when the run
+has finished, and 400 when the hazard is off, when a rockfall has no gorge or a collapse no steep wall on the map, for
+an unknown kind and for an unknown rover. A snapshot gives for every rover also `loss_cause`, `hazard_response` (`none` or
+`conditioned`; `sky_response` is its older name), what it senses
+(`sees_shower`, `sees_storm`, `sees_rockfall`, `feels_collapse`, `feels_tremor`, `feels_tilt`), its associations
+(`cue_association`, `tremor_association`, `tilt_association`, `ground_fear`), its reactions (`shelter_state`,
+`shelter_target`, `away_state`, `away_target`) and its hits (`meteor_hits`, `lightning_hits`, `rock_hits`,
+`collapse_falls`). The environment gives the meteor shower at the top level as before, the other hazards under `hazards`
+(phase, zone, strikes, rocks, collapsed cells), `sky_enabled`, `hazards_enabled`, the `terrain_version` and
+`terrain_changes` (and the `shelters` again once the terrain has changed), the `response_threshold`, the
 `slowdown_threshold` and the impact field (`impact_radius`, `direct_hull_damage`, `splash_hull_damage`,
 `shelter_protection`). With gorges, `GET /api/terrain` also gives the height in metres and the part of the gorge of
-every cell.
+every cell; after a change of the terrain it gives the new terrain.
 
 ## 10. Testing and Validation
 
@@ -1450,13 +1792,13 @@ every cell.
 
 ```bash
 uv sync --extra dev
-uv run pytest -q                                          # 350 tests, about 2 minutes
+uv run pytest -q                                          # 411 tests, about 2 minutes
 uv run ruff check src config server root tests
-node --test server/js/rover/__tests__/*.test.js server/js/terrain/__tests__/*.test.js server/js/core/__tests__/*.test.js server/js/hazards/__tests__/*.test.js server/js/simulation/__tests__/*.test.js
+node --test "server/js/**/__tests__/*.test.js"            # 55 tests
 ```
 
 The JavaScript tests (Node 18 or newer) check the viewer: rover placement, the gorge mesh, the hex distance against the
-grid of the simulation, the conditioned fear of the demonstrations and the readout of a meteor event.
+grid of the simulation, the conditioned fear of the demonstrations and the readout of the four hazards.
 
 The Python test files cover, among others:
 
@@ -1465,7 +1807,12 @@ The Python test files cover, among others:
 - navigation: loops, exploration, fuzzy rules, swarm, the gap between boulders;
 - meteor events, the impact field, sky readings, conditioning, the `hybrid` rover and the studies of both
   (`test_meteor_events.py`, `test_sky_signal.py`, `test_conditioned_fear*.py`, `test_conditioning_*.py`,
-  `test_study_conditioning.py`);
+  `test_study_conditioning.py`); the all-hazards study part (`test_study_hazards.py`);
+- storms, lightning and the storm sky (`test_storms.py`); rock avalanches, edge collapses, the bottom of a gorge (and
+  no rocks beside a lone block or a single wall), the rim of a wall, the learning and unlearning of the tremor and the
+  tilt, boulders read anew by the cameras and the set chance of
+  a fall on a steep slope (`test_wall_hazards.py`); hazards switched on but never started changing nothing, the flags,
+  the API, the snapshot and the metrics of the new hazards (`test_hazard_integration.py`);
 - charging away from dust storms (`test_solar_charging.py`);
 - the generated terrain and the gorges (`test_procedural_gorges.py` and others);
 - unchanged behaviour with meteors off (`test_regression_baseline.py`), the server API and the constants the viewer
@@ -1505,22 +1852,30 @@ The papers motivate the mechanism; their percentages are not claimed to be repro
 - **Landforms, shadows and dust storms** are added to the maps, not mapped; their sizes and frequencies are typical
   values, not measured at these sites. Slopes of the gentle classes are drawn per place.
 - **Meteor showers** are illustrative: warning length, number of meteorites, the impact field (a direct hit destroys
-  the rover, 35/d² up to 2 cells) and the shelter protection are model values ([2.6](#26-impact-field-of-a-meteorite)).
+  the rover, 35/d² up to 3 cells) and the shelter protection are model values ([2.7](#27-impact-field-of-a-meteorite)).
+- **Storms, rock avalanches and edge collapses** are illustrative too: their rates, the lengths of the warnings, the
+  reach of the tremor and the tilt, the damage, the attraction of lightning to a rover in the open and the chance that a
+  rock stays as a boulder are model values, not measured ([6.12](#612-storms-rock-avalanches-and-edge-collapses)). A
+  test plan that varies them is in [docs/plan_testow_zagrozen.md](docs/plan_testow_zagrozen.md).
 - **Charging reserve:** `solar_reserve = 20` is set by hand; 10 gave the same behaviour.
 
 ### 11.2 Simplifications
 
 - A discrete hex grid, not a physics simulation like CoppeliaSim. A terrain effect is applied once per entered cell; a
   rover that stands still (turning to look, waiting, done exploring) pays nothing for the terrain.
-- The terrain does not change during an episode: impacts leave no craters, a dust storm stays in place, and there are no
-  lightning strikes, avalanches or collapses in the simulation (only demonstrations in the viewer).
+- The terrain changes during an episode only by rocks (a boulder) and a broken edge (steep slope): impacts leave no
+  craters, lightning leaves no trace and a dust storm stays in place.
+- On the real maps the relief is synthetic, so the foot and the rim of a wall are the same cells
+  ([6.12](#612-storms-rock-avalanches-and-edge-collapses)); only the gorge map has walls with a distinct foot and rim.
+- The ground signals are felt where they are, without noise; only the sky is read by a noisy camera. A rover recognises
+  the tremor and the tilt without error, so the ground hazards test the timing of the reaction, not the recognition.
 - The terrain has 5 mapped classes, and all cells of one class share one colour, so a fear generalises to the whole
   class. In the Atacama, where loose sand covers 30% of a window, the anxious rover avoids all sand, and its detours
   lead it into steep ravine walls ([9.1](#91-main-experiment)).
 - The window rules reject parts of the maps; the results hold for the accepted windows. Windows of different seeds may
   overlap.
-- The fuzzy rules have complete expert knowledge of the terrain and of the sky sign, while the anxious rover starts with
-  none, so the two are not on equal terms.
+- The fuzzy rules have complete expert knowledge of the terrain (and none of the warning signals), while the anxious
+  rover starts with none, so the two are not on equal terms.
 
 ## 12. References
 
@@ -1528,19 +1883,37 @@ The papers motivate the mechanism; their percentages are not claimed to be repro
   Crater*. Journal of Field Robotics 34(3), 495–518.
 - Arvidson R. E. et al. (2017). *Relating geologic units and mobility system kinematics contributing to Curiosity wheel
   damage at Gale Crater, Mars*. Journal of Terramechanics 73, 73–93.
+- Bielecki A. (2014). *A model of human activity automatization as a basis of artificial intelligence systems*. IEEE
+  Transactions on Autonomous Mental Development 6, 169–182.
 - Bielecki A., Bielecka M., Bielecki P. (2017). *Conditioned Anxiety Mechanism as a Basis for a Procedure of Control
   Module of an Autonomous Robot*. ICAISC 2017, LNAI 10246, 390–398 (`ICAISC_2017.pdf`).
 - Bielecki A., Bielecki R. (2025). *Functional properties of the autonomous robot equipped with the model of conditioned
   anxiety* (`2025_Space_Konf_cor3.docx`).
+- Bolles R. C. (1970). *Species-specific defense reactions and avoidance learning*. Psychological Review 77(1), 32–48.
 - Daubar I. J., McEwen A. S., Byrne S., Kennedy M. R., Ivanov B. (2013). *The current martian cratering rate*. Icarus
   225, 506–516.
 - DeStefano A. M. (2021). *Meteoroid Ejecta of Lunar Secondaries Engineering Model*. Applied Space Environments
   Conference 2021 (NASA NTRS 20210023025).
+- Fanselow M. S. (1990). *Factors governing one-trial contextual conditioning*. Animal Learning & Behavior 18,
+  264–270.
+- Fanselow M. S., Lester L. S. (1988). *A functional behavioristic approach to aversively motivated behavior: predatory
+  imminence as a determinant of the topography of defensive behavior*. In: Bolles R. C., Beecher M. D. (eds.),
+  Evolution and Learning, Erlbaum, 185–212.
+- Kępiński A. (1972). *Rytm życia* [Rhythm of life]. Wydawnictwo Literackie, Kraków (in Polish).
 - Koenig S., Sun X. (2009). *Comparing real-time and incremental heuristic search for real-time situated agents*.
   Autonomous Agents and Multi-Agent Systems 18(3), 313–341.
 - Korf R. E. (1990). *Real-time heuristic search*. Artificial Intelligence 42(2–3), 189–211.
+- LeDoux J. E. (1996). *The Emotional Brain: The Mysterious Underpinnings of Emotional Life*. Simon & Schuster, New
+  York.
+- Maren S. (2001). *Neurobiology of Pavlovian fear conditioning*. Annual Review of Neuroscience 24, 897–931.
+- Mazur M. (1966). *Cybernetyczna teoria układów samodzielnych* [Cybernetic theory of autonomous systems]. PWN,
+  Warszawa (in Polish).
+- Mowrer O. H. (1947). *On the dual nature of learning: a re-interpretation of "conditioning" and "problem-solving"*.
+  Harvard Educational Review 17, 102–148.
 - NASA/JPL (20 July 2007). Mars Exploration Rover status (Opportunity solar energy 700 → 148 Wh per sol in the 2007 dust
   storm).
+- Pavlov I. P. (1927). *Conditioned Reflexes: An Investigation of the Physiological Activity of the Cerebral Cortex*.
+  Oxford University Press, London.
 - Pioneer 2/3 user manual, Appendix "Specifications": traversable slope max 40% grade (AT), 25% (DX).
 - Rescorla R. A., Wagner A. R. (1972). *A theory of Pavlovian conditioning: variations in the effectiveness of
   reinforcement and nonreinforcement*. In: Classical Conditioning II: Current Research and Theory, 64–99.

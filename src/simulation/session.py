@@ -36,8 +36,8 @@ class RoverSnapshot:
     fear_entries: int
     fear_records: int
     last_effect: dict[str, Any]
-    # What ended the mission of a lost rover: "meteor", "hull", "wheels",
-    # "battery" or "overturned".
+    # What ended the mission of a lost rover: "meteor", "lightning",
+    # "rockfall", "collapse", "hull", "wheels", "battery" or "overturned".
     loss_cause: str | None = None
     meteor_hits: int = 0
     meteor_damage: float = 0.0
@@ -59,9 +59,30 @@ class RoverSnapshot:
     shelter_state: str | None = None
     # Meteors fall within reach of the rover (kept until the shower ends).
     sees_shower: bool = False
-    # What the rover reacts to in the sky: "none", "innate" or "conditioned"
-    # (NavigationStrategy.sky_response).
+    # What triggers the flight of the rover: "none" (it never flees) or
+    # "conditioned" (the conditioned fear of a learnt warning signal);
+    # NavigationStrategy.hazard_response. ``sky_response``: its older name.
     sky_response: str = "none"
+    hazard_response: str = "none"
+    # Storms, rockfalls and edge collapses: the danger within reach now, the
+    # ground signals felt now, their associations and the fear they raise.
+    sees_storm: bool = False
+    sees_rockfall: bool = False
+    feels_collapse: bool = False
+    feels_tremor: bool = False
+    feels_tilt: bool = False
+    tremor_association: float = 0.0
+    tilt_association: float = 0.0
+    ground_fear: float = 0.0
+    ground_paired_trials: int = 0
+    ground_unpaired_trials: int = 0
+    # Getting away from the steep walls: the cell chosen and "seeking" /
+    # "away" (None: no such reaction now).
+    away_target: tuple[int, int] | None = None
+    away_state: str | None = None
+    lightning_hits: int = 0
+    rock_hits: int = 0
+    collapse_falls: int = 0
 
 
 @dataclass(frozen=True)
@@ -179,7 +200,27 @@ class SimulationSession:
                     shelter_target=rover.shelter_target,
                     shelter_state=rover.shelter_state,
                     sees_shower=bool(rover.sees_shower),
-                    sky_response=_sky_response(rover),
+                    sky_response=_hazard_response(rover),
+                    hazard_response=_hazard_response(rover),
+                    sees_storm=bool(rover.sees_storm),
+                    sees_rockfall=bool(rover.sees_rockfall),
+                    feels_collapse=bool(rover.feels_collapse),
+                    feels_tremor=bool(rover.ground_cues["tremor"].felt),
+                    feels_tilt=bool(rover.ground_cues["tilt"].felt),
+                    tremor_association=_safe_float(rover.ground_association("tremor")),
+                    tilt_association=_safe_float(rover.ground_association("tilt")),
+                    ground_fear=_safe_float(rover.ground_cue_fear()),
+                    ground_paired_trials=sum(
+                        cue.paired_trials for cue in rover.ground_cues.values()
+                    ),
+                    ground_unpaired_trials=sum(
+                        cue.unpaired_trials for cue in rover.ground_cues.values()
+                    ),
+                    away_target=rover.away_target,
+                    away_state=rover.away_state,
+                    lightning_hits=int(rover.hazard_stats["storm"]["hits"]),
+                    rock_hits=int(rover.hazard_stats["rockfall"]["hits"]),
+                    collapse_falls=int(rover.hazard_stats["collapse"]["falls"]),
                 )
             )
 
@@ -210,14 +251,48 @@ class SimulationSession:
         )
 
 
-def _sky_response(rover) -> str:
-    response = getattr(rover.strategy, "sky_response", None)
+def _hazard_response(rover) -> str:
+    response = getattr(rover.strategy, "hazard_response", None)
+    if response is None:
+        response = getattr(rover.strategy, "sky_response", None)
     return "none" if response is None else str(response(rover))
 
 
+def _shelters(model: MarsSimulation) -> list[list[int]]:
+    """Shelter cells of the present terrain (cached per terrain version)."""
+
+    from src.navigation.shelter import is_shelter
+
+    cached = getattr(model, "_shelters_cache", None)
+    if cached is not None and cached[0] == model.terrain_version:
+        return cached[1]
+    cells = [
+        [x, y]
+        for x in range(model.grid.width)
+        for y in range(model.grid.height)
+        if is_shelter(model, (x, y))
+    ]
+    model._shelters_cache = (model.terrain_version, cells)  # type: ignore[attr-defined]
+    return cells
+
+
 def _environment_state(model: MarsSimulation) -> dict[str, Any]:
+    """State of the hazards: the meteor showers at the top level (as before
+    the other hazards came), the others under ``hazards``, and the changes of
+    the terrain."""
+
     environment = model.environment
     state = environment.state()
+    state["sky_enabled"] = bool(model.sky_enabled)
+    state["hazards_enabled"] = bool(model.hazards_enabled)
+    state["hazards"] = {
+        name: hazard.state() for name, hazard in model.hazards.items() if name != "meteor"
+    }
+    state["terrain_version"] = int(model.terrain_version)
+    state["terrain_changes"] = [dict(change) for change in model.terrain_changes]
+    if model.terrain_version:
+        # A boulder left by rocks makes new shelters next to it.
+        state["shelters"] = _shelters(model)
     # The association from which a learnt sign sends a rover to a shelter,
     # and from which it slows down.
     state["response_threshold"] = float(model.config.conditioned_fear.response_threshold)

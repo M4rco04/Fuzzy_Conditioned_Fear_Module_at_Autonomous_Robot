@@ -10,12 +10,24 @@ They differ only in how they value a cell:
   (fear as a route cost, retreat from strongly feared terrain).
 - ``fuzzy``: no learning; expert fuzzy rules (``src/navigation/fuzzy.py``)
   turn terrain risk, slope and the rover's own state into caution, used as
-  a route cost and to retreat.
+  a route cost and to retreat. No reaction to the sudden hazards.
 - ``swarm_emotional``: ``emotional`` plus radio-shared fear and map and
   area splitting between swarm rovers.
 - ``hybrid``: the ``fuzzy`` rules for the known hazards of the terrain, and
-  the learned fear of ``emotional`` for what no rule foresees, the sky sign
-  before a meteor shower.
+  the fear module of ``emotional`` for what no rule foresees, the sudden
+  hazards: the learned fear of their warning signals (the sky sign, the
+  storm sky, the tremor, the tilt) and the reflexes it triggers.
+
+Reaction to the sudden hazards (src/environment/events.py), from the
+strongest level down. Only the rovers with a fear module react: the
+anxious variants and the hybrid one. They learn the signal that comes
+before the danger; the conditioned fear of that signal raises their stress
+and triggers a pre-programmed reflex: to a shelter by large boulders from
+meteors and lightning, away from the steep walls from falling rocks and a
+breaking edge. The reflex lasts until the danger is over. The danger itself
+triggers no flight, only damage and stress. The ground dangers come before the
+sky. The plain and the fuzzy rovers have no fear module and react to none
+of the sudden hazards, neither to a signal nor to the danger itself.
 """
 
 from __future__ import annotations
@@ -41,6 +53,7 @@ from src.navigation.fuzzy import FuzzyInputs, caution, retreat_degree
 from src.navigation.planning import UNKNOWN_CELL_COST, plan_first_step
 from src.navigation.shelter import path_to_shelter
 from src.navigation.types import NavigationDecision, Observation
+from src.navigation.walls import path_away_from_walls
 
 # Extra cost per cell a swarm target lies beyond ``swarm_cohesion_radius``
 # from a peer: the swarm may stretch out, but prefers to stay close.
@@ -199,6 +212,8 @@ class _StrategyBase:
         # The sky called for a shelter, but none is known within reach: the
         # rover goes on with its mission (see ``_sky_decision``).
         self._no_shelter = False
+        # Decisions to get away from the steep walls (rocks, breaking edges).
+        self._away_decisions = 0
 
     def reset_for_new_goal(self) -> None:
         """Called by the mission controller when the next waypoint is set."""
@@ -312,7 +327,11 @@ class _StrategyBase:
                 None, "no safe neighbour", "no_path"
             )
 
-        # The sky (meteor showers) comes before charging: a shelter first.
+        # The hazards come before charging: away from a trembling or
+        # breaking wall first, then a shelter from the sky.
+        ground = self._ground_decision(rover, observation, actions, cell_cost)
+        if ground is not None:
+            return board, actions, ground
         sky = self._sky_decision(rover, observation, actions, cell_cost)
         if sky is not None:
             return board, actions, sky
@@ -332,17 +351,90 @@ class _StrategyBase:
     # ------------------------------------------------------------------
     def sky_reaction(self, rover) -> str | None:
         """``"shelter"``, ``"slow"`` or None, from what the rover senses now
-        (``sees_shower``, ``sky_reading``, ``cue_fear()``). The plain rover
+        (``cue_fear()``). The plain rover
         never reacts."""
 
         return None
 
-    def sky_response(self, rover) -> str:
-        """What the rover reacts to in the sky: ``"none"``, ``"innate"``
-        (shelter while meteors fall within reach) or ``"conditioned"`` (also
-        on a learnt sign)."""
+    def hazard_response(self, rover) -> str:
+        """What triggers the flight of the rover: ``"none"`` (it never flees)
+        or ``"conditioned"`` (the conditioned fear of a warning signal)."""
 
         return "none"
+
+    def sky_response(self, rover) -> str:
+        """Older name of :meth:`hazard_response`."""
+
+        return self.hazard_response(rover)
+
+    def ground_reaction(self, rover) -> str | None:
+        """``"away"`` (get away from the steep walls) or None. The plain
+        rover never reacts."""
+
+        return None
+
+    def wall_clearance(self, rover) -> int:
+        """Moves within which a rover that gets away wants no known steep
+        wall: off the rim (1), and when rocks fall or the ground trembles,
+        past their run-out and the cell they splash (``runout_cells + 1``)."""
+
+        clearance = 1
+        if getattr(rover, "sees_rockfall", False) or rover.ground_cues["tremor"].felt:
+            clearance = max(clearance, int(self.config.rockfall.runout_cells) + 1)
+        return clearance
+
+    def away_path(
+        self, rover, cell_cost: CellCost | None = None
+    ) -> list[Position] | None:
+        """Way over known cells to the nearest known cell clear of the steep
+        walls within ``shelter_search_radius`` moves, never through ground the
+        rover would retreat from; None when there is none in reach."""
+
+        radius = int(self.config.conditioned_fear.shelter_search_radius)
+        passable = None
+        if cell_cost is not None and hasattr(self, "_retreat_level"):
+            level = self._retreat_level()
+            passable = lambda info: cell_cost(info) < level
+        return path_away_from_walls(rover, self.wall_clearance(rover), radius, passable)
+
+    def takes_away(self, rover) -> bool:
+        """A ground danger or signal takes the rover away from the walls now
+        (asked by the rover before it charges)."""
+
+        if self.ground_reaction(rover) != "away":
+            return False
+        return self.away_path(rover, self._shelter_cost(rover)) is not None
+
+    def _ground_decision(
+        self,
+        rover,
+        observation: Observation,
+        actions: list[Position],
+        cell_cost: CellCost | None = None,
+    ) -> NavigationDecision | None:
+        if self.ground_reaction(rover) != "away":
+            return None
+        path = self.away_path(rover, cell_cost)
+        if path is None:
+            # Nowhere known clear of the walls within reach: the rover goes
+            # on with its mission, as without a shelter in reach.
+            return None
+        self._away_decisions += 1
+        meta = {"away": 1.0, "away_x": float(path[-1][0]), "away_y": float(path[-1][1])}
+        if observation.collapse_active:
+            reason = "edge breaking off: backing away from the rim"
+        elif observation.rockfall_active:
+            reason = "rocks falling: getting away from the wall"
+        elif rover.ground_cues["tilt"].felt:
+            reason = "ground tilting: backing away from the rim"
+        else:
+            reason = "ground trembling: getting away from the wall"
+        if len(path) == 1:
+            return NavigationDecision(None, f"{reason} (holding)", "waiting", meta)
+        if path[1] in actions:
+            self._moves += 1
+            return NavigationDecision(path[1], reason, "moving", meta)
+        return NavigationDecision(None, "away from the wall: way blocked", "waiting", meta)
 
     def _shelter_cost(self, rover) -> CellCost | None:
         """Extra cost of known cells on the way to a shelter (None: none)."""
@@ -378,6 +470,7 @@ class _StrategyBase:
             reaction is not None
             and observation is not None
             and not observation.shower_active
+            and not observation.storm_active
             and observation.retreat_required
         ):
             # On strongly feared ground the rover first steps back from it;
@@ -413,20 +506,25 @@ class _StrategyBase:
                 "shelter_x": float(path[-1][0]),
                 "shelter_y": float(path[-1][1]),
             }
+            storm = getattr(rover.model.sky_event(), "NAME", "meteor") == "storm"
             if len(path) == 1:
-                reason = (
-                    "sheltering from meteor shower"
-                    if observation.shower_active
-                    else "sheltering from expected meteor shower"
-                )
+                if observation.shower_active:
+                    reason = "sheltering from meteor shower"
+                elif observation.storm_active:
+                    reason = "sheltering from lightning"
+                elif storm:
+                    reason = "sheltering from expected lightning"
+                else:
+                    reason = "sheltering from expected meteor shower"
                 return NavigationDecision(None, reason, "waiting", meta)
             if path[1] in actions:
                 self._moves += 1
-                reason = (
-                    "seeking shelter from meteor shower"
-                    if observation.shower_active
-                    else "seeking shelter: sky warning sign"
-                )
+                if observation.shower_active:
+                    reason = "seeking shelter from meteor shower"
+                elif observation.storm_active:
+                    reason = "seeking shelter from lightning"
+                else:
+                    reason = "seeking shelter: sky warning sign"
                 return NavigationDecision(path[1], reason, "moving", meta)
             return NavigationDecision(
                 None, "sheltering: way to shelter blocked", "waiting", meta
@@ -623,6 +721,7 @@ class _StrategyBase:
             "looks": self._looks,
             "shelter_decisions": self._shelter_decisions,
             "slow_waits": self._slow_waits,
+            "away_decisions": self._away_decisions,
             "scientific": 1,
         }
 
@@ -820,35 +919,44 @@ class EmotionalStrategy(_AverseStrategy):
         return observation.retreat_required
 
     def sky_reaction(self, rover) -> str | None:
-        """Learned reaction to the sky sign, innate reaction to a shower.
+        """Flight to the rocks (a shelter by large boulders), triggered by
+        conditioned fear only.
 
-        Meteors falling within reach send the anxious rover to a shelter: the
-        danger itself, not a sign of it, so nothing has to be learnt, but the
-        rover starts only when the meteors already fall (also with
-        conditioning off). The sign alone sends it there only after
-        conditioning: from ``response_threshold`` of fear it seeks shelter,
-        from ``slowdown_threshold`` it slows down.
+        From ``response_threshold`` of fear the stress it raises triggers the
+        reflex: the rover seeks shelter on the sign and stays there until the
+        danger is over (``cue_fear`` lasts as long). From
+        ``slowdown_threshold`` it slows down while it sees the sign. Meteors
+        or lightning within reach trigger no flight by themselves: without a
+        learnt sign they only cause damage and, through it, stress.
         """
 
-        if self.sky_response(rover) == "none":
+        if self.hazard_response(rover) == "none":
             return None
         config = self.config.conditioned_fear
-        if getattr(rover, "sees_shower", False):
-            return "shelter"
-        if not getattr(rover, "conditioning_enabled", False):
-            return None
         fear = float(rover.cue_fear())
         if fear >= float(config.response_threshold):
             return "shelter"
-        if fear >= float(config.slowdown_threshold):
+        if fear >= float(config.slowdown_threshold) and not (
+            getattr(rover, "sees_shower", False) or getattr(rover, "sees_storm", False)
+        ):
             return "slow"
         return None
 
+    def ground_reaction(self, rover) -> str | None:
+        """Away from the walls, triggered by the conditioned fear of the
+        tremor or the tilt only; falling rocks or a breaking edge trigger
+        nothing by themselves."""
 
-    def sky_response(self, rover) -> str:
-        if not self.config.meteor.enabled or not self.config.conditioned_fear.innate_response:
-            return "none"
-        return "conditioned" if getattr(rover, "conditioning_enabled", False) else "innate"
+        if self.hazard_response(rover) == "none":
+            return None
+        if float(rover.ground_cue_fear()) >= float(self.config.conditioned_fear.response_threshold):
+            return "away"
+        return None
+
+    def hazard_response(self, rover) -> str:
+        if rover.model.hazards_enabled and getattr(rover, "conditioning_enabled", False):
+            return "conditioned"
+        return "none"
 
 
 class FuzzyStrategy(_AverseStrategy):
@@ -857,9 +965,11 @@ class FuzzyStrategy(_AverseStrategy):
     No fear memory and no learning: the rules in ``src/navigation/fuzzy.py``
     value every known cell from its terrain risk, slope and energy cost and
     from the rover's own state (hull and wheels, battery, stress). They say
-    nothing about the sky: the warning sign is the unexpected hazard, so
-    the fuzzy rover shelters only while meteors already fall (the innate
-    response) and never on the sign.
+    nothing about the sudden hazards (meteors, lightning, falling rocks, a
+    breaking edge) or their warning signals, and the fuzzy rover has no fear
+    module: it reacts to none of them, neither to a signal nor to the danger
+    itself. It only takes the damage,
+    which its rules then see in its hull, battery and stress.
     """
 
     WEIGHT = "fuzzy_weight"
@@ -905,30 +1015,34 @@ class FuzzyStrategy(_AverseStrategy):
         return degree >= float(self.config.fuzzy_retreat_level)
 
     def sky_reaction(self, rover) -> str | None:
-        """Innate response only: meteors falling within reach send the rover
-        to a shelter. The sign alone changes nothing, and nothing is learnt."""
+        """None: neither the sky sign nor meteors or lightning within reach
+        send the fuzzy rover to a shelter."""
 
-        if self.sky_response(rover) == "none":
-            return None
-        return "shelter" if getattr(rover, "sees_shower", False) else None
+        return None
 
-    def sky_response(self, rover) -> str:
-        if not self.config.meteor.enabled or not self.config.conditioned_fear.innate_response:
-            return "none"
-        return "innate"
+    def ground_reaction(self, rover) -> str | None:
+        """None: neither the tremor and the tilt nor falling rocks and a
+        breaking edge send the fuzzy rover away from the walls."""
+
+        return None
+
+    def hazard_response(self, rover) -> str:
+        return "none"
 
 
 class HybridStrategy(FuzzyStrategy):
-    """Fuzzy rules for the known hazards, learned fear for the unexpected one.
+    """Fuzzy rules for the known hazards, the fear module for the sudden ones.
 
-    The terrain is valued by the expert rules; what the sky sign means no
-    rule says, so the rover has to learn it as the anxious rover does.
+    The terrain is valued by the expert rules. The sudden hazards no rule
+    foresees, so the rover reacts to them as the anxious rover does: the
+    conditioned fear of a learnt signal triggers its flight.
     """
 
     GOAL_REASON = "hybrid goal navigation"
     EXPLORE_REASON = "hybrid exploration"
     sky_reaction = EmotionalStrategy.sky_reaction
-    sky_response = EmotionalStrategy.sky_response
+    ground_reaction = EmotionalStrategy.ground_reaction
+    hazard_response = EmotionalStrategy.hazard_response
 
 
 class SwarmEmotionalStrategy(EmotionalStrategy):

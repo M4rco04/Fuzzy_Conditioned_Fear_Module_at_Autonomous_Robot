@@ -64,9 +64,24 @@ def effective_intensity(
     *,
     current_step: int,
     decay: float,
+    persistence: float = 0.0,
 ) -> float:
+    """Intensity of a fear ``age`` steps after its last imprint.
+
+    The fear fades at the rate ``decay * (1 - persistence * I)``: the
+    stronger it is, the slower it fades, and the faster once it has grown
+    weak. The solution of ``dI/dt = -decay * I * (1 - persistence * I)``:
+
+        I(age) = I0 * f / (1 - p * I0 + p * I0 * f),  f = exp(-decay * age)
+
+    ``persistence`` = 0 gives the plain exponential decay ``I0 * f``; it must
+    stay below 1, or a full fear would never fade.
+    """
+
     age = max(0, int(current_step) - int(record.last_seen_step))
-    return record.intensity * math.exp(-max(0.0, decay) * age)
+    fade = math.exp(-max(0.0, decay) * age)
+    strength = clamp(persistence, 0.0, 1.0) * record.intensity
+    return record.intensity * fade / (1.0 - strength + strength * fade)
 
 
 def fear_cost(
@@ -75,9 +90,10 @@ def fear_cost(
     current_step: int,
     decay: float,
     weight: float,
+    persistence: float = 0.0,
 ) -> float:
     return weight * effective_intensity(
-        record, current_step=current_step, decay=decay
+        record, current_step=current_step, decay=decay, persistence=persistence
     )
 
 

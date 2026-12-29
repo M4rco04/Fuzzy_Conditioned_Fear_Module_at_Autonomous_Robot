@@ -1,11 +1,12 @@
 /**
  * Hazard panel. Two kinds of hazards:
  *
- *   - the meteor shower happens in the simulation: the buttons start one
- *     (or only its sign in the sky) around the rover selected in the
+ *   - the meteor shower, the storm, the rock avalanche and the edge
+ *     collapse happen in the simulation: the buttons start one (or only its
+ *     warning signal: a false alarm) around the rover selected in the
  *     simulation panel, which reacts as its navigation mode makes it react;
- *   - the dust storm, the ravine edge and the rock avalanche are
- *     demonstrations with a separate rover (HazardDirector.js).
+ *   - the demonstrations (dust storm, ravine edge, rock avalanche) play with
+ *     a separate rover (HazardDirector.js).
  *
  * The panel shows the three parts of conditioned fear for the rover in view
  * (Bielecki et al. 2017, Bielecki & Bielecki 2025): short-term memory (what
@@ -13,7 +14,18 @@
  * and the response.
  */
 import { SCENARIOS } from "./HazardDirector.js";
-import { meteorHud, meteorLog } from "../simulation/MeteorReport.js";
+import { HAZARDS, hazardBusy, hazardStates, meteorHud, meteorLog } from "../simulation/MeteorReport.js";
+
+// Buttons of the simulated hazards: the danger, and its signal alone.
+const SIMULATED = {
+  meteor: { start: "Meteor shower", signal: "Sign only (false alarm)", label: "Meteor showers", flag: "meteors" },
+  storm: { start: "Storm", signal: "Dark sky only", label: "Storms", flag: "storms" },
+  rockfall: {
+    start: "Rock avalanche", signal: "Tremor only", label: "Rock avalanches", flag: "rockfalls",
+    needs: "a gorge (steep walls on both sides)",
+  },
+  collapse: { start: "Edge collapse", signal: "Tilt only", label: "Edge collapses", flag: "collapses", needs: "steep walls" },
+};
 
 const FEAR_MODES = {
   on: { label: "Conditioned fear", hint: "The first accident hurts the rover and teaches it the signs before it; next time it withdraws in time." },
@@ -31,6 +43,8 @@ export class HazardPanel {
     this.simulation = simulation;
     // What the HUD shows: "demo" or "simulation".
     this.view = null;
+    // Simulated hazard last started from the panel.
+    this.hazard = null;
     this.snapshot = null;
     this.loggedStep = Infinity;
     this.element = document.createElement("aside");
@@ -42,6 +56,10 @@ export class HazardPanel {
     const modes = Object.entries(FEAR_MODES)
       .map(([id, mode]) => `<option value="${id}">${mode.label}</option>`)
       .join("");
+    const simulated = Object.entries(SIMULATED)
+      .map(([kind, item]) => `<button type="button" data-hazard="${kind}" data-false-alarm="0">${item.start}</button>`
+        + `<button type="button" data-hazard="${kind}" data-false-alarm="1">${item.signal}</button>`)
+      .join("");
     this.element.innerHTML = `
       <header class="hazard-header">
         <span class="simulation-eyebrow">HAZARDS · CONDITIONED FEAR</span>
@@ -50,10 +68,7 @@ export class HazardPanel {
       <div class="hazard-body">
         <section class="hazard-group" data-simulation-group>
           <h3>In the simulation <em data-target></em></h3>
-          <div class="hazard-buttons">
-            <button type="button" data-action="meteor">Meteor shower</button>
-            <button type="button" data-action="false-alarm">Sign only (false alarm)</button>
-          </div>
+          <div class="hazard-buttons">${simulated}</div>
           <p class="hazard-note" data-simulation-note></p>
         </section>
         <section class="hazard-group">
@@ -112,8 +127,9 @@ export class HazardPanel {
       director.resetAll();
       this.element.querySelector("[data-log]").innerHTML = "";
     });
-    this.element.querySelector('[data-action="meteor"]').addEventListener("click", () => this._startSkyEvent(false));
-    this.element.querySelector('[data-action="false-alarm"]').addEventListener("click", () => this._startSkyEvent(true));
+    this.element.querySelectorAll("[data-hazard]").forEach((button) => {
+      button.addEventListener("click", () => this._startHazard(button.dataset.hazard, button.dataset.falseAlarm === "1"));
+    });
     this.element.querySelector('[data-action="collapse"]').addEventListener("click", (event) => {
       const collapsed = this.element.classList.toggle("collapsed");
       event.currentTarget.textContent = collapsed ? "+" : "–";
@@ -140,35 +156,63 @@ export class HazardPanel {
   }
 
   // ------------------------------------------------------------------
-  // Meteor shower in the simulation
+  // Hazards in the simulation
   // ------------------------------------------------------------------
-  async _startSkyEvent(falseAlarm) {
+  async _startHazard(kind, falseAlarm) {
     const simulation = this.simulation;
     const roverId = simulation?.selectedId;
-    if (roverId == null) {
+    if (roverId == null || !SIMULATED[kind]) {
       return;
     }
     // The demonstration rover leaves the stage; the camera follows the
-    // simulated rover the shower falls around.
+    // simulated rover the hazard comes around.
     this.director.stop();
     this.view = "simulation";
+    this.hazard = kind;
     simulation.focus(roverId);
     const step = this.snapshot?.step ?? 0;
     this.loggedStep = step;
+    const item = SIMULATED[kind];
     this._appendLog(
-      falseAlarm ? `Sign only, around rover R${roverId}.` : `Meteor shower around rover R${roverId}.`,
+      falseAlarm ? `${item.signal}, around rover R${roverId}.` : `${item.start} around rover R${roverId}.`,
       "title",
       `s${step}`,
     );
-    const error = await simulation.triggerMeteor(
-      falseAlarm ? "/api/simulation/false-alarm" : "/api/simulation/meteor",
-      roverId,
-    );
+    const error = await simulation.triggerHazard(kind, roverId, falseAlarm);
     if (error) {
       this._appendLog(`Not started: ${error}`, "bad", `s${step}`);
       return;
     }
     simulation.play();
+  }
+
+  /** Why the buttons of `kind` cannot start it now ("" when they can). */
+  _blocked(kind, snapshot) {
+    if (!snapshot) {
+      return "Waiting for the simulation…";
+    }
+    const states = hazardStates(snapshot.environment ?? {});
+    const state = states[kind] ?? {};
+    const item = SIMULATED[kind];
+    if (!state.enabled) {
+      return `${item.label} are off: the server was started with --no-${item.flag}.`;
+    }
+    if (state.available === false) {
+      return `${item.label} need ${item.needs ?? "steep walls"}, and this map has none.`;
+    }
+    if (!snapshot.running) {
+      return "The mission is over: press Reset in the simulation panel.";
+    }
+    if (state.phase && state.phase !== "idle") {
+      return `${HAZARDS[kind].title}: an event is under way (${state.phase}).`;
+    }
+    if (HAZARDS[kind].sky) {
+      const other = Object.keys(HAZARDS).find((name) => name !== kind && HAZARDS[name].sky && hazardBusy(states[name]));
+      if (other) {
+        return `One sign in the sky at a time: the ${HAZARDS[other].title.toLowerCase()} is under way.`;
+      }
+    }
+    return "";
   }
 
   _onSnapshot(snapshot) {
@@ -180,8 +224,9 @@ export class HazardPanel {
     this._renderButtons();
     const env = snapshot.environment ?? {};
     const demoRunning = this.view === "demo" && this.director.scenario;
-    if (env.enabled && env.phase !== "idle" && this.view !== "simulation" && !demoRunning) {
-      // A shower that started by itself (random or scheduled trigger).
+    const started = Object.values(hazardStates(env)).some((state) => state?.enabled && state.phase && state.phase !== "idle");
+    if (started && this.view !== "simulation" && !demoRunning) {
+      // A hazard that started by itself (random or scheduled trigger).
       this.view = "simulation";
       this.loggedStep = Math.min(this.loggedStep, snapshot.step - 1);
     }
@@ -203,26 +248,23 @@ export class HazardPanel {
     const snapshot = this.snapshot;
     const env = snapshot?.environment ?? {};
     const roverId = this.simulation.selectedId;
-    let reason = "";
-    if (!snapshot) {
-      reason = "Waiting for the simulation…";
-    } else if (!env.enabled) {
-      reason = "Meteor showers are off: the server was started with --no-meteors.";
-    } else if (!snapshot.running) {
-      reason = "The mission is over: press Reset in the simulation panel.";
-    } else if (env.phase !== "idle") {
-      reason = `A sky event is under way (${env.phase}).`;
-    }
-    for (const action of ["meteor", "false-alarm"]) {
-      const button = this.element.querySelector(`[data-action="${action}"]`);
-      button.disabled = Boolean(reason) || roverId == null;
-      button.title = reason;
+    let first = "";
+    for (const kind of Object.keys(SIMULATED)) {
+      const reason = this._blocked(kind, snapshot);
+      first ||= reason && kind === (this.hazard ?? "meteor") ? reason : "";
+      for (const button of this.element.querySelectorAll(`[data-hazard="${kind}"]`)) {
+        button.disabled = Boolean(reason) || roverId == null;
+        button.title = reason;
+      }
     }
     this.element.querySelector("[data-target]").textContent = roverId == null ? "" : `around rover R${roverId}`;
     const impact = env.impact_radius ?? 3;
-    this.element.querySelector("[data-simulation-note]").textContent = reason
-      || `A hit on the rover's cell destroys it; fragments reach ${impact} cells around the impact. `
-      + "A shelter (safe ground next to large boulders) takes most of a hit.";
+    this.element.querySelector("[data-simulation-note]").textContent = first
+      || `Meteors: a hit on the rover's cell destroys it, fragments reach ${impact} cells. `
+      + "Lightning strikes a rover in the open. Under both the rover flees to the rocks: "
+      + "safe ground next to large boulders takes most of a hit. "
+      + "Rocks fall from the walls of a gorge on a rover at its bottom, and the rim of a wall can break off: "
+      + "there it gets away from the wall.";
   }
 
   // ------------------------------------------------------------------

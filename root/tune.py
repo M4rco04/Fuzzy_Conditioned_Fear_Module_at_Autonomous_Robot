@@ -1,6 +1,7 @@
 """Grid search of the anxiety parameters on calibration seeds (``uv run tune``).
 
-Runs the anxious rover (1 rover) on both real maps and both tests for every
+Runs the anxious rover (1 rover) on the three test maps (Mars, the Atacama
+and the procedural map with a gorge) and both tests for every
 combination of ``S_crit``, ``fear_weight`` and ``alpha_safe`` on seeds
 ``--base-seed`` .. (default 0-99). The held-out maps of ``uv run study``
 (seeds 1000+) are never used here. Score per map = mean of exploration
@@ -26,7 +27,7 @@ GRID = {
     "fear_weight": (20.0, 30.0, 50.0),
     "alpha_safe": (18.0, 20.0, 22.0),
 }
-MAPS = ("mars", "atacama")
+MAPS = ("mars", "atacama", "procedural")  # procedural: with a gorge
 TESTS = ("exploration", "goal_navigation")
 
 
@@ -42,6 +43,7 @@ def _run(task: tuple) -> dict:
         navigation_mode="emotional",
         mission_mode=test,
         map_source=map_source,
+        procedural_gorges_enabled=map_source == "procedural",
         max_steps=max_steps,
         exploration_budget=max_steps,
         fear_weight=fear_weight,

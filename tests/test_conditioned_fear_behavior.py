@@ -3,6 +3,8 @@ variants."""
 
 from __future__ import annotations
 
+import pytest
+
 from config.config import ConditionedFearConfig, MeteorConfig
 from src.model.types import hex_distance
 from src.navigation.shelter import is_shelter
@@ -164,29 +166,71 @@ def test_partial_fear_slows_the_rover_down():
 def test_extinguished_sign_no_longer_sends_the_rover_to_shelter():
     model = world(false_alarms=(4, 20, 36, 52))
     rover = place(model)
-    condition(rover, trials=2)  # V = 0.5775
+    condition(rover, trials=1)  # one pairing is enough: V = 0.75
     run(model, 60)
+    # Two signs alone still send it to shelter (V 0.75, then 0.6) and bring
+    # the association below the response threshold (0.48).
     assert shelter_events(model, rover, 4, 7)
-    assert rover.cue_association() < 0.5  # one false alarm: 0.4620
-    for start in (20, 36, 52):
+    assert shelter_events(model, rover, 20, 23)
+    for start in (36, 52):
         assert not shelter_events(model, rover, start, start + 3)
+    assert rover.cue_association() < 0.5
     assert rover.unpaired_trials == 4
 
 
-def test_the_rover_shelters_while_meteors_fall():
-    model = world(showers=(4,))
+@pytest.mark.parametrize("conditioned", [True, False])
+def test_meteors_alone_trigger_no_flight(conditioned):
+    """Without conditioned fear of the sign there is no flight to the rocks,
+    even while meteors fall within reach."""
+
+    model = world(showers=(4,), conditioned=conditioned)
     rover = place(model)
-    run(model, 9)  # warning 4-6, shower 7-9; V = 0, so no warning reaction
-    assert not shelter_events(model, rover, 4, 6)
-    assert shelter_events(model, rover, 7, 9)
+    run(model, 9)  # warning 4-6, shower 7-9
+    assert rover.sees_shower and rover.cue_fear() == 0.0
+    assert not shelter_events(model, rover, 0, 9)
+    assert rover.shelter_steps == 0
+
+
+def test_the_evoked_fear_keeps_the_rover_in_shelter_until_the_shower_ends():
+    """The sign goes out when the meteors come; the fear it raised, its
+    stress and the flight last until the danger is over."""
+
+    model = world(showers=(4,), warning_steps=8, duration_steps=6)
+    rover = place(model)
+    condition(rover, trials=1)
+    run(model, 11)  # warning 4-11
+    assert is_shelter(model, rover.pos) and rover.sheltering
+    for _ in range(6):  # shower 12-17
+        model.step()
+        assert rover.sees_shower and not rover.sky_changed
+        assert rover.cue_fear() >= 0.5
+        assert rover.sheltering and is_shelter(model, rover.pos)
+        assert rover.stress_level > rover.last_core_stress
+    run(model, 1)
+    assert rover.cue_fear() == 0.0 and not rover.sheltering
+
+
+def test_a_hit_that_imprints_the_sign_triggers_the_flight_in_the_same_shower():
+    """The stress alarm of a hit teaches the sign in one act; from then on
+    its conditioned fear sends the rover to the rocks, also in this shower."""
+
+    model = world(showers=(4,), duration_steps=8)
+    rover = place(model)
+    run(model, 7)
+    assert not rover.sheltering
+    rover.learn_cue(SIGN, paired=True, one_act=1.0)  # as _imprint_sky does
+    run(model, 1)
+    assert rover.sees_shower and rover.cue_fear() >= 0.5
+    assert rover.shelter_state is not None
 
 
 def test_without_a_shelter_in_reach_the_rover_drives_on():
     """Waiting in the open protects from nothing: with no shelter known
     within reach the rover goes on with its mission (and looks for one)."""
 
-    model = world(showers=(4,), conditioned=False, boulders={}, duration_steps=8)
+    model = world(showers=(4,), boulders={}, duration_steps=8)
     rover = place(model)
+    condition(rover, trials=1)
     run(model, 8)  # warning at steps 4-6, meteors from step 7
     assert model.environment.shower_active and rover.sees_shower
     before = len(rover.path)
@@ -206,21 +250,22 @@ def test_online_ignores_the_sign():
     assert rover.cue_association() == 0.0
 
 
-def test_fuzzy_knows_nothing_of_the_sign_and_never_learns():
-    """The expert rules value the terrain; what the sky sign means they do
-    not say. The fuzzy rover shelters only while meteors fall (the innate
-    response), never on the sign alone, and learns nothing."""
+def test_fuzzy_knows_nothing_of_the_sky_and_never_learns():
+    """The expert rules value the terrain; the fuzzy rover has no fear
+    module. It shelters neither on the sign alone nor while meteors fall
+    and learns nothing."""
 
     alarms = tuple(4 + 12 * k for k in range(5))
     model = world("fuzzy", false_alarms=alarms, showers=(70,), cooldown_steps=4)
     rover = place(model, mode="fuzzy")
-    assert rover.strategy.sky_response(rover) == "innate"
+    assert rover.strategy.hazard_response(rover) == "none"
     run(model, 66)
     assert model.environment.false_alarms == len(alarms)
-    assert not shelter_events(model, rover, 0, 66)
-    run(model, 9)  # warning 70-72, shower 73-75
-    assert not shelter_events(model, rover, 70, 72)
-    assert shelter_events(model, rover, 73, 75)
+    run(model, 8)  # warning 70-72, shower 73-75
+    assert model.environment.shower_active and rover.sees_shower
+    run(model, 1)
+    assert not shelter_events(model, rover, 0, 75)
+    assert rover.shelter_steps == 0
     assert rover.cue_association() == 0.0
     assert rover.cue_trials == []
 
@@ -248,21 +293,56 @@ def test_hybrid_without_meteors_drives_exactly_like_fuzzy():
 
 
 def test_hybrid_learns_the_sign_and_forgets_it():
-    """Terrain by the fuzzy rules, the sky by conditioning: two showers teach
-    the sign, a sign without a shower weakens it again."""
+    """Terrain by the fuzzy rules, the sky by conditioning: one shower teaches
+    the sign (one-trial learning), signs without a shower weaken it again."""
 
-    model = world("hybrid", showers=(4, 20), false_alarms=(36, 52))
+    model = world("hybrid", showers=(4,), false_alarms=(20, 36, 52))
     rover = place(model, mode="hybrid")
     assert rover.sky_fear_enabled and not rover.terrain_fear_enabled
-    run(model, 35)  # showers at 7-9 and 23-25, after their warnings
-    assert rover.paired_trials == 2
+    run(model, 19)  # the shower at 7-9, after its warning
+    assert rover.paired_trials == 1
     assert rover.cue_association() >= 0.5
-    run(model, 4)  # the sign alone at 36-38 now sends it to shelter
-    assert shelter_events(model, rover, 36, 38)
-    run(model, 11)  # the time of a shower passes without one
-    assert rover.unpaired_trials == 1
+    run(model, 4)  # the sign alone at 20-22 now sends it to shelter
+    assert shelter_events(model, rover, 20, 22)
+    run(model, 14)  # the time of a shower passes without one; again at 36
+    # The fear is evoked again; whether a shelter is in reach depends on where
+    # the rover is.
+    assert model.environment.cs_active and rover.cue_fear() >= 0.5
+    assert rover.shelter_state in {"seeking", "in_shelter", "no_shelter"}
+    run(model, 17)
+    assert rover.unpaired_trials == 2
     assert rover.cue_association() < 0.5
     run(model, 10)
     assert not shelter_events(model, rover, 52, 54)
-    assert rover.unpaired_trials == 2
+    assert rover.unpaired_trials == 3
     assert len(rover.anxiety_memory) == 0 and rover.fear_events_own == 0
+
+
+def test_the_measures_count_learnt_signals_and_reactions_to_the_sign_alone():
+    from src.analytics.metrics import hazard_rover_measures
+
+    model = world(false_alarms=(4,))
+    rover = place(model)
+    measures = hazard_rover_measures(rover)
+    assert measures["signals_learnt"] == 0 and measures["meteor_signal_reactions"] == 0
+    condition(rover, trials=1)
+    run(model, 8)
+    assert shelter_events(model, rover, 4, 7)
+    measures = hazard_rover_measures(rover)
+    assert measures["sky_sign_learnt"] == 1 and measures["signals_learnt"] == 1
+    assert measures["storm_sky_learnt"] == 0
+    assert measures["meteor_signal_reactions"] == 1
+
+
+def test_a_shelter_while_meteors_fall_is_no_reaction_to_the_sign():
+    from src.analytics.metrics import hazard_rover_measures
+
+    model = world("hybrid", showers=(1,), warning_steps=1, duration_steps=8)
+    rover = place(model, position=(5, 4), mode="hybrid")
+    run(model, 2)
+    assert rover.sees_shower and not shelter_events(model, rover, 0, 2)
+    condition(rover, trials=1)  # learnt only while meteors already fall
+    run(model, 2)
+    assert shelter_events(model, rover, 3, 4)
+    measures = hazard_rover_measures(rover)
+    assert measures["meteor_signal_reactions"] == 0
