@@ -16,6 +16,7 @@ const RADIO_COLOR = 0x7fd7ff;
 const GOAL_COLOR = 0x62ff9a;
 const DAMAGE_COLOR = 0xffb347;
 const SHELTER_COLOR = 0x9fb8ff;
+const AWAY_COLOR = 0x8fe3a0;
 
 const ease = (t) => t * t * (3 - 2 * t);
 const clamp01 = (value) => Math.max(0, Math.min(1, value));
@@ -465,7 +466,10 @@ export class RoverLayer {
       } else if (
         event.type === "destroyed" ||
         event.type === "overturned" ||
-        event.type === "meteor_hit"
+        event.type === "meteor_hit" ||
+        event.type === "lightning_hit" ||
+        event.type === "rock_hit" ||
+        event.type === "collapse_fall"
       ) {
         this._addRing(event.position, DAMAGE_COLOR, 0.7);
       } else if (event.type === "cue_imprint") {
@@ -473,6 +477,8 @@ export class RoverLayer {
         this._addRing(event.position, FEAR_COLOR, 0.9);
       } else if (event.type === "shelter_sought") {
         this._addRing(event.position, SHELTER_COLOR, 0.9);
+      } else if (event.type === "away_sought") {
+        this._addRing(event.position, AWAY_COLOR, 0.9);
       }
     }
     // Forget the oldest keys only (a Set keeps insertion order): clearing

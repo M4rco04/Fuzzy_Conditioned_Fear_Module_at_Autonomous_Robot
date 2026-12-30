@@ -83,9 +83,17 @@ def test_disabled_procedural_output_matches_pre_gorge_baseline():
 
     # Covers every setting outside the gorges, so a new setting changes it. Recorded
     # again when the meteor and conditioned-fear settings were merged, and when the
-    # impact field, the innate response to a shower and the charging reserve came,
-    # and when the impact field grew to 3 cells.
-    assert config.config_hash() == "f2b8e3360ac33b28"
+    # impact field, the unconditioned response to a shower and the charging reserve
+    # came, when the impact field grew to 3 cells, and when storms, rockfalls, edge
+    # collapses and the set chance of a fall on a steep slope came (the innate
+    # response renamed the unconditioned response), when the learning rate of
+    # conditioned fear rose to one-trial learning (0.35 -> 0.75), and when rocks
+    # came to fall only at the bottom of a gorge (0.005 -> 0.02 per step there,
+    # gorge width and wall length), and when strong fears of the terrain came to
+    # fade slower (fear_persistence 0.8), and when the unconditioned_response
+    # setting went (only conditioned fear triggers the flight; the map itself
+    # stayed the same).
+    assert config.config_hash() == "542ca89716ce28f0"
     assert hashlib.sha256(elevation.tobytes()).hexdigest() == (
         "c2f119f94a569a0c361b44f12e74331ae699d879f0ae5ed7cb3ce84ad71f11df"
     )

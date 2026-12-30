@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 import mesa
 
+from src.agents.cues import GROUND_SIGNALS, GroundCue
 from src.agents.fear import (
     FearRecord,
     FearView,
@@ -45,10 +46,15 @@ if TYPE_CHECKING:  # pragma: no cover
 SKY_CALIBRATION_READINGS = 10
 LOSS_REASONS = {
     "meteor": "destroyed by a meteorite",
+    "lightning": "struck by lightning",
+    "rockfall": "crushed by falling rocks",
+    "collapse": "fell with a collapsing edge",
     "hull": "hull broken",
     "wheels": "wheels worn out",
     "battery": "battery empty",
 }
+# The hazards whose damage a rover takes apart from the meteors.
+SUDDEN_HAZARDS = ("storm", "rockfall", "collapse")
 
 
 class Pioneer3DXAgent(mesa.Agent):
@@ -155,6 +161,9 @@ class Pioneer3DXAgent(mesa.Agent):
         # Colour of each cell as read by the camera (mean of noisy readings).
         self.perceived: dict[Position, RGB] = {}
         self._reading_sums: dict[Position, list[int]] = {}
+        # Terrain version of the cell when its readings began (only for cells
+        # whose terrain changed, ``model.terrain_epoch``).
+        self._reading_epoch: dict[Position, int] = {}
         self.visited: set[Position] = set()
         self.moves = 0
         self.turns = 0
@@ -229,6 +238,49 @@ class Pioneer3DXAgent(mesa.Agent):
         self.meteor_damage = 0.0
         # Hull and wheel damage of any kind taken while a shower falls.
         self.damage_during_shower = 0.0
+
+        # Storms, rockfalls and edge collapses (src/environment/events.py).
+        # Step of the last hit from the sky (meteor or lightning) and from any
+        # hazard, and which hazard that was: an alarm in that step belongs to
+        # the warning signal of that hazard, not to the ground under the rover.
+        self.last_sky_hit_step: int | None = None
+        self.last_hazard_hit_step: int | None = None
+        self.last_hazard_kind: str | None = None
+        self.hazard_hit_steps: dict[str, int] = {}
+        # Lightning within reach during the current storm (kept until it ends,
+        # as ``sees_shower``), with the id of that storm.
+        self.sees_storm = False
+        self._storm_alert_event: int | None = None
+        # Rocks falling within reach (kept until the rockfall ends), and the
+        # edge breaking off within reach (the step of the collapse).
+        self.sees_rockfall = False
+        self._rockfall_alert_event: int | None = None
+        self.feels_collapse = False
+        # Per hazard: hits within reach, direct hits, damage, steps within
+        # reach of the danger out of shelter, falls with a collapsing edge.
+        self.hazard_stats: dict[str, dict[str, float]] = {
+            name: {"hits": 0, "direct_hits": 0, "damage": 0.0, "exposed_steps": 0, "falls": 0}
+            for name in SUDDEN_HAZARDS
+        }
+        # Reactions started on the warning signal alone, before the danger
+        # came (the conditioned response), per hazard.
+        self.signal_reactions: dict[str, int] = {
+            name: 0 for name in ("meteor", *SUDDEN_HAZARDS)
+        }
+        # Battery lost to lightning in this step (the homeostat sees it also
+        # while the rover charges).
+        self._hazard_battery_loss = 0.0
+        # Conditioned fear of the ground signals (src/agents/cues.py).
+        self.ground_cues: dict[str, GroundCue] = {
+            name: GroundCue(name, hazard) for name, hazard in GROUND_SIGNALS.items()
+        }
+        # Reaction to a ground danger or signal: getting away from the steep
+        # walls. The cell chosen by the strategy and "seeking" / "away"
+        # (None: no such reaction now).
+        self.away_target: Position | None = None
+        self.away_state: str | None = None
+        self.away_steps = 0
+        self.false_alarm_away_steps = 0
 
         # Radio bookkeeping
         self._received_packet_keys: set[tuple[int, int, RGB, str]] = set()
@@ -366,16 +418,22 @@ class Pioneer3DXAgent(mesa.Agent):
         """Store a camera reading of a cell; return the mean of its readings.
 
         Repeated readings average the camera noise out, so terrain the rover
-        has looked at many times is recognised better.
+        has looked at many times is recognised better. The readings taken
+        before the terrain of the cell changed (rocks left a boulder there,
+        the edge broke off) are dropped: they show what is no longer there.
         """
 
         if float(self.model.config.rgb_noise_sigma) <= 0:
             self.perceived[position] = reading
             return reading
+        epochs = getattr(self.model, "terrain_epoch", None)
+        epoch = epochs.get(position, 0) if epochs else 0
         sums = self._reading_sums.get(position)
-        if sums is None:
+        if sums is None or (epoch and self._reading_epoch.get(position) != epoch):
             sums = [0, 0, 0, 0]
             self._reading_sums[position] = sums
+            if epoch:
+                self._reading_epoch[position] = epoch
         sums[0] += 1
         sums[1] += reading[0]
         sums[2] += reading[1]
@@ -465,6 +523,7 @@ class Pioneer3DXAgent(mesa.Agent):
             record,
             current_step=self.model.step_count if step is None else step,
             decay=float(self.model.config.fear_decay),
+            persistence=float(self.model.config.fear_persistence),
         )
 
     def current_fear_intensity(self) -> float:
@@ -478,6 +537,7 @@ class Pioneer3DXAgent(mesa.Agent):
                     record,
                     current_step=self.model.step_count,
                     decay=float(self.model.config.fear_decay),
+                    persistence=float(self.model.config.fear_persistence),
                 ),
                 last_seen_step=record.last_seen_step,
                 source_position=record.source_position,
@@ -489,7 +549,9 @@ class Pioneer3DXAgent(mesa.Agent):
     def receive_signal(self, packet: RadioPacket) -> bool:
         if self.navigation_mode != "swarm_emotional":
             return False
-        if packet.kind == "cue" and not self.conditioning_enabled:
+        if (packet.kind == "cue" or packet.kind in self.ground_cues) and not (
+            self.conditioning_enabled
+        ):
             return False
         if not getattr(self.model, "swarm", None) or not self.model.swarm.enabled:
             return False
@@ -503,6 +565,24 @@ class Pioneer3DXAgent(mesa.Agent):
         if hex_distance(packet.position, self.pos) > max_range:
             return False
         self._received_packet_keys.add(packet.key)
+        if packet.kind in self.ground_cues:
+            # As for the sky sign: one step per event, never for an event
+            # this rover lives through itself.
+            cue = self.ground_cues[packet.kind]
+            if packet.event is not None:
+                if packet.event in cue.events:
+                    return False
+                if cue.trial is not None and cue.trial["event"] == packet.event:
+                    cue.trial["radio"] = True
+                    return True
+                cue.events.add(packet.event)
+            self.learn_ground_cue(
+                packet.kind,
+                paired=True,
+                rate_scale=float(self.model.config.radio_fear_gain),
+                source="radio",
+            )
+            return True
         if packet.kind == "cue":
             # One step per sky event: not again for an event already learnt,
             # nor for one this rover is living through itself (its own trial
@@ -558,8 +638,14 @@ class Pioneer3DXAgent(mesa.Agent):
         return bool(
             self.sky_fear_enabled
             and config.conditioned_fear.enabled
-            and config.meteor.enabled
+            and getattr(self.model, "hazards_enabled", config.meteor.enabled)
         )
+
+    @property
+    def sees_sky_danger(self) -> bool:
+        """Meteors or lightning come down within reach."""
+
+        return bool(self.sees_shower or self.sees_storm)
 
     def _cue_value(self, record: FearRecord) -> float:
         config = self.model.config
@@ -583,11 +669,27 @@ class Pioneer3DXAgent(mesa.Agent):
         return 0.0 if matched is None else self._cue_value(matched[1])
 
     def cue_fear(self) -> float:
-        """Fear the sky raises now: the association of a changed sky reading."""
+        """Conditioned fear the sky raises now: the association of the sign.
 
-        if not self.conditioning_enabled or not self.sky_changed:
+        The sign goes out when the danger comes, but the fear it raised lasts
+        until that danger is over (the sign is still held by the open trial).
+        A sign learnt only during the danger, by the alarm of a hit, raises
+        fear from then on. The danger alone, without a learnt sign, raises
+        none.
+        """
+
+        if not self.conditioning_enabled:
             return 0.0
-        return self.cue_association(self.sky_reading)
+        if self.sky_changed:
+            return self.cue_association(self.sky_reading)
+        trial = self._cue_trial
+        if (
+            self.sees_sky_danger
+            and trial is not None
+            and trial["event"] == self.model.sky_event().event_id
+        ):
+            return self.cue_association(trial["readings"][-1])
+        return 0.0
 
     def learn_cue(
         self,
@@ -674,11 +776,29 @@ class Pioneer3DXAgent(mesa.Agent):
             rover_id=self.unique_id,
             position=self.pos,
             signature=signature,
+            signal="sky sign",
+            hazard=self._sky_hazard_of(signature),
             mode=kind,
             V_before=before,
             V_after=after,
         )
         return before, after
+
+    def _sky_hazard_of(self, signature: RGB) -> str:
+        """Name of the sky hazard whose sign looks most like ``signature``
+        (a label for the event log; the rover itself does not know it)."""
+
+        sky = [
+            hazard
+            for hazard in getattr(self.model, "hazards", {}).values()
+            if hazard.SKY and hazard.enabled
+        ]
+        if not sky:
+            return "meteor"
+        return min(
+            sky,
+            key=lambda hazard: rgb_distance(signature, tuple(hazard.config.sky_signature)),
+        ).NAME
 
     def _imprint_sky(self, intensity: float) -> None:
         """Single-act imprint of the sky sign held in short-term memory.
@@ -691,13 +811,13 @@ class Pioneer3DXAgent(mesa.Agent):
 
         if not self.conditioning_enabled:
             return
-        # Contingency: only an alarm caused by the meteors (a hit in this
-        # step) belongs to the sign. A terrain accident that happens under the
-        # sign or during a shower is not imprinted on it (it is imprinted on
-        # the terrain, as before). The imprint belongs to the open trial of
-        # this sky event, once.
+        # Contingency: only an alarm caused by the sky (a meteor or lightning
+        # hit in this step) belongs to the sign. A terrain accident that
+        # happens under the sign or during a shower is not imprinted on it
+        # (it is imprinted on the terrain, as before). The imprint belongs to
+        # the open trial of this sky event, once.
         step = int(self.model.step_count)
-        if self.last_meteor_hit_step != step:
+        if step not in (self.last_sky_hit_step, self.last_meteor_hit_step):
             return
         trial = self._cue_trial
         if trial is None or trial["imprinted"]:
@@ -730,7 +850,7 @@ class Pioneer3DXAgent(mesa.Agent):
             self.pos,
             self.cue_association(signature),
             kind="cue",
-            event=int(self.model.environment.event_id),
+            event=int(self.model.sky_event().event_id),
         )
         return self.model.swarm.broadcast(packet)
 
@@ -738,39 +858,41 @@ class Pioneer3DXAgent(mesa.Agent):
         """Open, pair and close conditioning trials of the sky sign.
 
         A trial opens when the camera first reads a changed sky (one trial per
-        sky event). It is paired when meteors fall within reach of the rover
-        (the zone plus the splash radius) or hit it before the trial closes,
-        and it closes when they stop (acquisition, unless an alarm already
-        imprinted the sign in one act). It closes unpaired when
-        ``pairing_window_steps`` have passed since the onset, the sky is back
-        to normal and no meteors reached the rover (extinction). A trial in
-        which an alarm imprinted the sign is never also extinguished.
+        sky event: a meteor shower or a storm). It is paired when the danger
+        of that event comes down within reach of the rover (meteors in the
+        zone plus the splash radius, lightning in the zone plus the reach of
+        the ground current) or hits it before the trial closes, and it closes
+        when it stops (acquisition, unless an alarm already imprinted the sign
+        in one act). It closes unpaired when ``pairing_window_steps`` have
+        passed since the onset, the sky is back to normal and nothing reached
+        the rover (extinction). A trial in which an alarm imprinted the sign
+        is never also extinguished.
         """
 
         if not self.conditioning_enabled:
             return
         config = self.model.config
         step = int(self.model.step_count)
-        environment = self.model.environment
+        sky = self.model.sky_event()
         window = config.conditioned_fear.pairing_window_steps
         if window is None:
-            window = int(config.meteor.warning_steps) + 1
+            window = int(sky.config.warning_steps) + 1
         trial = self._cue_trial
-        if trial is not None and trial["event"] != environment.event_id and self.sky_changed:
+        if trial is not None and trial["event"] != sky.event_id and self.sky_changed:
             # A new sign came before the trial closed: close it now.
             self._close_cue_trial(trial)
             trial = None
         if trial is not None:
-            if self.sky_changed and self.sky_reading is not None and trial["event"] == environment.event_id:
+            if self.sky_changed and self.sky_reading is not None and trial["event"] == sky.event_id:
                 # The sign of a trial is the mean of its readings (less noise
                 # than the first one).
                 trial["readings"].append(self.sky_reading)
-            if not trial["paired"] and (self.sees_shower or trial["hit"]):
+            if not trial["paired"] and (self.sees_sky_danger or trial["hit"]):
                 trial["paired"] = True
-            if environment.shower_active and environment.event_id == trial["event"]:
+            if sky.active and sky.event_id == trial["event"]:
                 trial["shower_step"] = step
             if trial["paired"]:
-                if not self.sees_shower:
+                if not self.sees_sky_danger:
                     self._close_cue_trial(trial)
                     trial = None
             elif (
@@ -796,7 +918,7 @@ class Pioneer3DXAgent(mesa.Agent):
                 "start": step,
                 "signature": self.sky_reading,
                 "readings": [self.sky_reading],
-                "event": environment.event_id,
+                "event": sky.event_id,
                 "paired": False,
                 "imprinted": False,
                 "hit": False,
@@ -835,6 +957,241 @@ class Pioneer3DXAgent(mesa.Agent):
             self.learn_cue(signature, paired=False)  # type: ignore[arg-type]
 
     # ------------------------------------------------------------------
+    # Conditioned fear of the ground signals (tremor, tilt)
+    # ------------------------------------------------------------------
+    def _cue_decay(self) -> float:
+        config = self.model.config
+        decay = config.conditioned_fear.decay
+        return float(config.fear_decay if decay is None else decay)
+
+    def ground_association(self, name: str) -> float:
+        """Association of a ground signal with the danger that follows it."""
+
+        return self.ground_cues[name].association(int(self.model.step_count), self._cue_decay())
+
+    def ground_fear(self, name: str) -> float:
+        """Conditioned fear a ground signal raises now: while it is felt and,
+        as for the sky sign, until the danger it warned of is over."""
+
+        cue = self.ground_cues[name]
+        if not self.conditioning_enabled:
+            return 0.0
+        danger = self.sees_rockfall if cue.hazard == "rockfall" else self.feels_collapse
+        warned = (
+            danger
+            and cue.trial is not None
+            and cue.trial["event"] == self.model.hazards[cue.hazard].event_id
+        )
+        return self.ground_association(name) if cue.felt or warned else 0.0
+
+    def ground_cue_fear(self) -> float:
+        """Strongest fear the ground signals raise now."""
+
+        return max(self.ground_fear(name) for name in self.ground_cues)
+
+    def learn_ground_cue(
+        self,
+        name: str,
+        *,
+        paired: bool,
+        rate_scale: float = 1.0,
+        source: str = "self",
+        one_act: float | None = None,
+    ) -> tuple[float, float]:
+        """One conditioning trial of a ground signal (rules of ``learn_cue``);
+        returns (V before, V after)."""
+
+        config = self.model.config.conditioned_fear
+        cue = self.ground_cues[name]
+        step = int(self.model.step_count)
+        before = self.ground_association(name)
+        if one_act is not None:
+            after = clamp(before + float(one_act), 0.0, 1.0)
+            kind = "one_act"
+        elif paired:
+            rate = clamp(float(config.learning_rate) * float(rate_scale), 0.0, 1.0)
+            after = before + rate * (float(config.asymptote) - before)
+            kind = "paired" if source == "self" else source
+        else:
+            after = before * (1.0 - float(config.extinction_rate))
+            kind = "unpaired"
+        cue.value = clamp(after, 0.0, 1.0)
+        cue.last_step = step
+        cue.visits += 1
+        if source in ("self", "radio"):
+            cue.source = source if cue.visits == 1 or cue.source == source else "mixed"
+        cue.trials.append(
+            {"step": step, "type": kind, "signal": name, "V_before": before, "V_after": after}
+        )
+        if kind == "unpaired":
+            cue.unpaired_trials += 1
+            event = "cue_extinction"
+        else:
+            if kind == "paired":
+                cue.paired_trials += 1
+            elif kind == "one_act":
+                cue.imprints_one_act += 1
+            event = "cue_imprint"
+        self.model.record_event(
+            event,
+            rover_id=self.unique_id,
+            position=self.pos,
+            signal=name,
+            mode=kind,
+            V_before=before,
+            V_after=after,
+        )
+        return before, after
+
+    def _ground_danger(self, cue: GroundCue) -> bool:
+        """The danger a ground signal warns of came: within reach of the
+        rover, or where its cameras see it (rocks falling at the foot it has
+        just left, the edge breaking off behind it).
+
+        What is learnt is that the signal is followed by the danger, whether
+        the danger hits the rover or not (a stimulus-stimulus association): a
+        rover that got away in time keeps its fear of the signal, and only a
+        signal followed by nothing extinguishes it.
+        """
+
+        if cue.hazard == "rockfall":
+            if self.sees_rockfall:
+                return True
+            hazard = self.model.rockfall
+            cells = [hit.position for hit in hazard.rocks_this_step] if hazard.active else []
+        else:
+            if self.feels_collapse:
+                return True
+            hazard = self.model.collapse
+            cells = list(hazard.collapsed_cells) if hazard.active else []
+        if not cells or self.pos is None:
+            return False
+        sight = int(self.model.config.vision_range)
+        position = tuple(self.pos)
+        return any(hex_distance(position, tuple(cell)) <= sight for cell in cells)
+
+    def _imprint_ground(self, intensity: float) -> None:
+        """Single-act imprint of a ground signal after an alarm caused by its
+        danger (rocks, a fall with the edge), once per event: the signal felt
+        just before is among the circumstances in short-term memory."""
+
+        if not self.conditioning_enabled:
+            return
+        step = int(self.model.step_count)
+        reimprint_below = float(self.model.config.homeostat.reimprint_below)
+        for cue in self.ground_cues.values():
+            if self.hazard_hit_steps.get(cue.hazard) != step:
+                continue
+            trial = cue.trial
+            if trial is None or trial["imprinted"]:
+                continue
+            if self.ground_association(cue.name) >= reimprint_below:
+                continue
+            self.learn_ground_cue(cue.name, paired=True, one_act=float(intensity))
+            trial["imprinted"] = True
+            cue.events.add(int(trial["event"]))
+            if self.navigation_mode == "swarm_emotional":
+                self.broadcast_ground_cue(cue.name)
+
+    def broadcast_ground_cue(self, name: str) -> bool:
+        if self.navigation_mode != "swarm_emotional":
+            return False
+        if not self.model.config.swarm_share_fear:
+            return False
+        if not getattr(self.model, "swarm", None):
+            return False
+        hazard = self.model.hazards[self.ground_cues[name].hazard]
+        packet = self.model.swarm.radio.create_packet(
+            self,
+            (0, 0, 0),
+            self.pos,
+            self.ground_association(name),
+            kind=name,
+            event=int(hazard.event_id),
+        )
+        return self.model.swarm.broadcast(packet)
+
+    def _update_ground_trials(self) -> None:
+        """Open, pair and close the trials of the ground signals.
+
+        As for the sky sign (``_update_cue_trial``): a trial opens when the
+        signal is first felt (one per event); it is paired when the danger of
+        that event comes (``_ground_danger``: within reach or in sight) or
+        hits the rover, and closes when the danger is over; it closes unpaired
+        when the window has passed, the signal is gone and nothing came
+        (extinction).
+        """
+
+        if not self.conditioning_enabled:
+            return
+        config = self.model.config
+        step = int(self.model.step_count)
+        for cue in self.ground_cues.values():
+            hazard = self.model.hazards[cue.hazard]
+            if not hazard.enabled:
+                continue
+            window = config.conditioned_fear.pairing_window_steps
+            if window is None:
+                window = int(hazard.config.warning_steps) + 1
+            danger = self._ground_danger(cue)
+            trial = cue.trial
+            if trial is not None and trial["event"] != hazard.event_id and cue.felt:
+                # A new event came before the trial closed: close it now.
+                self._close_ground_trial(cue)
+                trial = None
+            if trial is not None:
+                if not trial["paired"] and (danger or trial["hit"]):
+                    trial["paired"] = True
+                if hazard.active and hazard.event_id == trial["event"]:
+                    trial["active_step"] = step
+                if trial["paired"]:
+                    if not danger:
+                        self._close_ground_trial(cue)
+                        trial = None
+                elif (
+                    not cue.felt
+                    and step - trial["start"] >= window
+                    and step > trial["active_step"] + 1
+                ):
+                    self._close_ground_trial(cue)
+                    trial = None
+            if trial is None and cue.trial is None and cue.felt:
+                cue.trial = {
+                    "start": step,
+                    "event": hazard.event_id,
+                    "paired": False,
+                    "imprinted": False,
+                    "hit": False,
+                    "radio": False,
+                    "active_step": -1,
+                }
+
+    def _close_ground_trial(self, cue: GroundCue) -> None:
+        trial = cue.trial
+        cue.trial = None
+        if trial is None:
+            return
+        event = int(trial["event"])
+        already = event in cue.events
+        cue.events.add(event)
+        if trial["paired"]:
+            if trial["imprinted"]:
+                cue.paired_trials += 1
+            elif not already:
+                self.learn_ground_cue(cue.name, paired=True)
+                if self.navigation_mode == "swarm_emotional":
+                    self.broadcast_ground_cue(cue.name)
+        elif trial["radio"] and not already:
+            self.learn_ground_cue(
+                cue.name,
+                paired=True,
+                rate_scale=float(self.model.config.radio_fear_gain),
+                source="radio",
+            )
+        elif not trial["imprinted"]:
+            self.learn_ground_cue(cue.name, paired=False)
+
+    # ------------------------------------------------------------------
     # Homeostat
     # ------------------------------------------------------------------
     def update_homeostat(
@@ -850,7 +1207,9 @@ class Pioneer3DXAgent(mesa.Agent):
     ) -> HomeostatReading:
         conditioned = 0.0
         if self.conditioning_enabled:
-            conditioned = float(self.model.config.conditioned_fear.stress_gain) * self.cue_fear()
+            conditioned = float(self.model.config.conditioned_fear.stress_gain) * max(
+                self.cue_fear(), self.ground_cue_fear()
+            )
         reading = self.homeostat.update(
             delta_battery=delta_battery,
             target_speed=target_speed,
@@ -872,6 +1231,26 @@ class Pioneer3DXAgent(mesa.Agent):
     # ------------------------------------------------------------------
     # Main step
     # ------------------------------------------------------------------
+    def _clear_reactions(self) -> None:
+        """No shelter and no getting away from the walls in this step."""
+
+        self.sheltering = False
+        self.shelter_target = None
+        self.shelter_state = None
+        self.away_target = None
+        self.away_state = None
+
+    def _stop_sensing(self) -> None:
+        """A rover out of the mission senses no hazards any more."""
+
+        self._clear_reactions()
+        self.sees_shower = False
+        self.sees_storm = False
+        self.sees_rockfall = False
+        self.feels_collapse = False
+        for cue in self.ground_cues.values():
+            cue.felt = False
+
     def step(self) -> None:
         if self.mission_status in {
             "goal_reached",
@@ -880,42 +1259,33 @@ class Pioneer3DXAgent(mesa.Agent):
             "destroyed",
             "overturned",
         }:
-            self.sheltering = False
-            self.shelter_target = None
-            self.shelter_state = None
-            self.sees_shower = False
+            self._stop_sensing()
             return
         if self.is_destroyed:
-            self.sheltering = False
-            self.shelter_target = None
-            self.shelter_state = None
-            self.sees_shower = False
+            self._stop_sensing()
             return
         self._sense_sky()
+        self._sense_ground()
         if self.model.dust_shaded(self.pos):
             self.dim_cells.add(self.pos)
+        if self._caught_by_collapse():
+            self._clear_reactions()
+            self._fall_step()
+            return
         if self.is_overturned and self.recovery_steps_left > 0:
-            self.sheltering = False
-            self.shelter_target = None
-            self.shelter_state = None
+            self._clear_reactions()
             self._recovery_step()
             return
         if self.is_digging:
-            self.sheltering = False
-            self.shelter_target = None
-            self.shelter_state = None
+            self._clear_reactions()
             self._dig_step()
             return
         if self.is_overturned or self.battery <= 0.0:
-            self.sheltering = False
-            self.shelter_target = None
-            self.shelter_state = None
+            self._clear_reactions()
             self._update_mission_status()
             return
-        if self._should_charge() and not self._sky_calls_for_shelter():
-            self.sheltering = False
-            self.shelter_target = None
-            self.shelter_state = None
+        if self._should_charge() and not self._hazard_calls():
+            self._clear_reactions()
             self._charge_step()
             return
 
@@ -934,6 +1304,7 @@ class Pioneer3DXAgent(mesa.Agent):
         )
 
         self._note_shelter(decision)
+        self._note_away(decision)
         if self._note_charging(decision):
             self._charge_step()
             return
@@ -1164,10 +1535,10 @@ class Pioneer3DXAgent(mesa.Agent):
         """
 
         environment = getattr(self.model, "environment", None)
-        if environment is None or not environment.enabled:
+        if environment is None or not self.model.sky_enabled:
             return None
         sigma = float(self.model.config.rgb_noise_sigma)
-        signature = environment.sky_signature
+        signature = self.model.sky_signature()
         if sigma <= 0:
             return signature
         rng = environment.sky_rng
@@ -1195,6 +1566,16 @@ class Pioneer3DXAgent(mesa.Agent):
         else:
             self._shower_alert_event = None
             self.sees_shower = False
+        # Lightning within reach (the zone plus the reach of the ground
+        # current), kept until the storm ends, as the meteors.
+        storm = getattr(self.model, "storm", None)
+        if storm is not None and storm.enabled and storm.active:
+            if storm.danger_in_reach(self.pos):
+                self._storm_alert_event = int(storm.event_id)
+            self.sees_storm = self._storm_alert_event == int(storm.event_id)
+        else:
+            self._storm_alert_event = None
+            self.sees_storm = False
         if reading is None:
             self.sky_changed = False
             return
@@ -1218,6 +1599,44 @@ class Pioneer3DXAgent(mesa.Agent):
                 round(sums[3] / sums[0]),
             )
 
+    def _sense_ground(self) -> None:
+        """Feel the ground signals (the tremor, the tilt of the edge) and the
+        ground dangers within reach.
+
+        The inertial sensors feel the tremor near the foot of a wall before
+        and while rocks fall, and the tilt and cracking of an edge before it
+        breaks off. The rover knows what it feels, not the phase of the events.
+        """
+
+        model = self.model
+        rockfall = getattr(model, "rockfall", None)
+        collapse = getattr(model, "collapse", None)
+        position = self.pos
+        self.ground_cues["tremor"].felt = bool(
+            rockfall is not None and rockfall.enabled and rockfall.signal_at(position)
+        )
+        self.ground_cues["tilt"].felt = bool(
+            collapse is not None and collapse.enabled and collapse.signal_at(position)
+        )
+        if rockfall is not None and rockfall.enabled and rockfall.active:
+            if rockfall.danger_in_reach(position):
+                self._rockfall_alert_event = int(rockfall.event_id)
+            # Kept until the rockfall ends, so a rover that got out of reach
+            # does not turn back under the wall.
+            self.sees_rockfall = self._rockfall_alert_event == int(rockfall.event_id)
+        else:
+            self._rockfall_alert_event = None
+            self.sees_rockfall = False
+        self.feels_collapse = bool(
+            collapse is not None and collapse.enabled and collapse.danger_in_reach(position)
+        )
+
+    def _caught_by_collapse(self) -> bool:
+        """The edge under the rover breaks off in this step."""
+
+        collapse = getattr(self.model, "collapse", None)
+        return bool(collapse is not None and collapse.enabled and collapse.falls_at(self.pos))
+
     def _meteors_in_reach(self) -> bool:
         """Meteors fall where they can hit the rover now (zone + splash)."""
 
@@ -1240,6 +1659,7 @@ class Pioneer3DXAgent(mesa.Agent):
             self.critical_events += 1
         self._handle_anxiety(reading)
         self._update_cue_trial()
+        self._update_ground_trials()
 
     def _chronic_alarm(self, signature: RGB, stress: float) -> bool:
         """Add up sub-threshold stress per terrain; True at the alarm level."""
@@ -1282,11 +1702,11 @@ class Pioneer3DXAgent(mesa.Agent):
                 signature = self.current_signature()
                 alarm = reading.critical
                 intensity = self._acute_intensity(reading)
-                # Contingency for the terrain too: an alarm caused by a meteor
-                # hit says nothing about the ground (usually the safe
-                # regolith of a shelter), so it is not imprinted on it.
-                meteor_hit = self.last_meteor_hit_step == int(self.model.step_count)
-                if meteor_hit or not self.terrain_fear_enabled:
+                # Contingency for the terrain too: an alarm caused by a hit of
+                # a hazard (a meteor, lightning, rocks, a fall with the edge)
+                # says nothing about the ground (usually the safe regolith of
+                # a shelter or of the plateau), so it is not imprinted on it.
+                if self._hit_by_hazard_now() or not self.terrain_fear_enabled:
                     signature = None
                 if not alarm and signature is not None:
                     # Only real losses add up (battery, slip, damage), not
@@ -1308,6 +1728,7 @@ class Pioneer3DXAgent(mesa.Agent):
                     self._imprint(signature, intensity)
                 if alarm:
                     self._imprint_sky(intensity)
+                    self._imprint_ground(intensity)
             self.stress_armed = self.stress_level < (
                 homeostat.s_crit * homeostat.rearm_factor
             )
@@ -1316,11 +1737,8 @@ class Pioneer3DXAgent(mesa.Agent):
         if reading.critical and self.stress_armed:
             if self.sky_fear_enabled:
                 signature = self.current_signature()
-                if (
-                    self.last_meteor_hit_step == int(self.model.step_count)
-                    or not self.terrain_fear_enabled
-                ):
-                    signature = None  # a meteor hit says nothing about the ground
+                if self._hit_by_hazard_now() or not self.terrain_fear_enabled:
+                    signature = None  # a hazard hit says nothing about the ground
                 if signature is not None:
                     self.learn_fear(
                         signature,
@@ -1337,6 +1755,7 @@ class Pioneer3DXAgent(mesa.Agent):
                     if self.navigation_mode == "swarm_emotional":
                         self.broadcast_danger(signature, self.pos)
                 self._imprint_sky(1.0)
+                self._imprint_ground(1.0)
             self.stress_armed = False
         elif self.stress_level < (
             self.model.config.homeostat.s_crit
@@ -1345,11 +1764,11 @@ class Pioneer3DXAgent(mesa.Agent):
             self.stress_armed = True
 
     def _sky_calls_for_shelter(self) -> bool:
-        """The strategy would send the rover to a known shelter now (meteors
-        within reach or a feared sky sign): that comes before solar charging.
+        """The strategy would send the rover to a known shelter now (a feared
+        sky sign or the danger it warned of): that comes before solar charging.
         With no shelter in reach the rover charges as usual."""
 
-        if not self.sees_shower and not self.sky_changed:
+        if not self.sees_sky_danger and not self.sky_changed:
             return False
         takes_shelter = getattr(self.strategy, "takes_shelter", None)
         if takes_shelter is None or not takes_shelter(self):
@@ -1357,6 +1776,27 @@ class Pioneer3DXAgent(mesa.Agent):
         # Stop charging, so it starts again from solar_charge_start later.
         self.charging = False
         return True
+
+    def _ground_calls_away(self) -> bool:
+        """The strategy would take the rover away from the steep walls now
+        (a feared ground signal or the danger it warned of)."""
+
+        if not (
+            self.sees_rockfall
+            or self.feels_collapse
+            or any(cue.felt for cue in self.ground_cues.values())
+        ):
+            return False
+        takes_away = getattr(self.strategy, "takes_away", None)
+        if takes_away is None or not takes_away(self):
+            return False
+        self.charging = False
+        return True
+
+    def _hazard_calls(self) -> bool:
+        """A hazard reaction comes before solar charging."""
+
+        return self._ground_calls_away() or self._sky_calls_for_shelter()
 
     def _should_charge(self) -> bool:
         """Charge here now: go on charging, or start in the sun.
@@ -1430,7 +1870,7 @@ class Pioneer3DXAgent(mesa.Agent):
 
         self._apply_environment_hazards()
         reading = self.update_homeostat(
-            delta_battery=0.0,
+            delta_battery=self._hazard_battery_loss,
             target_speed=0.0,
             current_speed=0.0,
             hull_condition=self.hull_condition,
@@ -1504,6 +1944,71 @@ class Pioneer3DXAgent(mesa.Agent):
         else:
             self._update_mission_status()
 
+    def _fall_step(self) -> None:
+        """The edge under the rover broke off: it slides down with it and
+        overturns before it can do anything (only the tilt felt before
+        could have warned)."""
+
+        model = self.model
+        config = model.config
+        collapse = model.collapse
+        self.battery_prev = self.battery
+        self.hull_prev = self.hull_condition
+        self.wheel_prev = self.wheel_condition
+        self.previous_position = self.pos
+        self.target_speed = self.base_speed
+        self.current_speed = 0.0
+        self.charging = False
+        self.is_digging = False
+        self.dig_steps = 0
+        hull = float(config.collapse.fall_hull_damage)
+        wheels = float(config.collapse.fall_wheel_damage)
+        self.hull_condition = clamp(self.hull_condition - hull, 0.0, 100.0)
+        self.wheel_condition = clamp(self.wheel_condition - wheels, 0.0, 100.0)
+        stats = self.hazard_stats["collapse"]
+        stats["falls"] += 1
+        stats["hits"] += 1
+        stats["direct_hits"] += 1
+        stats["damage"] += (self.hull_prev - self.hull_condition) + (
+            self.wheel_prev - self.wheel_condition
+        )
+        self._note_hit("collapse")
+        trial = self.ground_cues["tilt"].trial
+        if trial is not None:
+            trial["hit"] = True
+        self.current_terrain_type = (
+            self.current_terrain.terrain_type if self.current_terrain is not None else None
+        )
+        self.last_action_reason = "fell with the collapsing edge"
+        model.record_event(
+            "collapse_fall", rover_id=self.unique_id, position=self.pos, damage=hull + wheels
+        )
+        # Overturned as after a slope: it gets up with the same chance (drawn
+        # from the collapse stream, so the rovers' own stream is untouched).
+        self.is_overturned = True
+        self._overturn_counted = True
+        self.overturns += 1
+        recovers = float(collapse.rng.random()) < float(config.overturn_recovery_probability)
+        self.recovery_steps_left = int(config.overturn_recovery_steps) if recovers else 0
+        model.record_event("overturned", rover_id=self.unique_id, position=self.pos)
+        if self.recovery_steps_left <= 0:
+            self.mission_status = "overturned"
+            self.status_reason = "fell with a collapsing edge - rover broken"
+            self.loss_cause = "collapse"
+        reading = self.update_homeostat(
+            delta_battery=0.0,
+            target_speed=self.target_speed,
+            current_speed=self.current_speed,
+            hull_condition=self.hull_condition,
+            wheel_condition=self.wheel_condition,
+            current_slope=self.current_slope,
+            hull_damage=max(0.0, self.hull_prev - self.hull_condition),
+            wheel_damage=max(0.0, self.wheel_prev - self.wheel_condition),
+        )
+        self._feel(reading)
+        self._check_destruction()
+        self._update_mission_status()
+
     def _note_shelter(self, decision: NavigationDecision | None) -> None:
         """Book-keeping of the shelter reaction chosen by the strategy.
 
@@ -1514,10 +2019,12 @@ class Pioneer3DXAgent(mesa.Agent):
         sheltering = bool(decision is not None and decision.metadata.get("shelter"))
         if sheltering:
             self.shelter_steps += 1
-            environment = getattr(self.model, "environment", None)
-            if environment is not None and environment.cs_active and environment.false_alarm:
+            sky = self.model.sky_event()
+            if sky.cs_active and sky.false_alarm:
                 self.false_alarm_shelter_steps += 1
             if not self.sheltering:
+                if sky.cs_active and not self.sees_sky_danger:
+                    self.signal_reactions[sky.NAME] = self.signal_reactions.get(sky.NAME, 0) + 1
                 self.model.record_event(
                     "shelter_sought",
                     rover_id=self.unique_id,
@@ -1536,18 +2043,161 @@ class Pioneer3DXAgent(mesa.Agent):
             no_shelter = decision is not None and decision.metadata.get("no_shelter")
             self.shelter_state = "no_shelter" if no_shelter else None
 
+    def _note_away(self, decision: NavigationDecision | None) -> None:
+        """Book-keeping of getting away from the steep walls."""
+
+        away = bool(decision is not None and decision.metadata.get("away"))
+        if away:
+            self.away_steps += 1
+            if any(
+                self.model.hazards[cue.hazard].cs_active
+                and self.model.hazards[cue.hazard].false_alarm
+                for cue in self.ground_cues.values()
+                if cue.felt
+            ):
+                self.false_alarm_away_steps += 1
+            if self.away_state is None:
+                if not (self.sees_rockfall or self.feels_collapse):
+                    for cue in self.ground_cues.values():
+                        if cue.felt and self.model.hazards[cue.hazard].cs_active:
+                            self.signal_reactions[cue.hazard] += 1
+                            break
+                self.model.record_event(
+                    "away_sought",
+                    rover_id=self.unique_id,
+                    position=self.pos,
+                    reason=decision.reason,  # type: ignore[union-attr]
+                    ground_fear=self.ground_cue_fear(),
+                )
+            meta = decision.metadata  # type: ignore[union-attr]
+            self.away_target = (int(meta["away_x"]), int(meta["away_y"]))
+            at_target = self.pos is not None and tuple(self.pos) == self.away_target
+            self.away_state = "away" if at_target else "seeking"
+        else:
+            self.away_target = None
+            self.away_state = None
+
     def _apply_environment_hazards(self) -> None:
-        """Take the damage of this step's meteor impacts.
+        """Take the damage of this step's hazards.
 
         Called in every kind of step (driving, charging, digging, recovering)
-        after the terrain effect and before the homeostat update, so the hull
+        after the terrain effect and before the homeostat update, so the
         damage reaches the homeostat like any other damage. ``hull_prev`` /
-        ``wheel_prev`` hold the condition at the start of the step.
+        ``wheel_prev`` hold the condition at the start of the step. Meteors
+        hit the rover where it is after its move; lightning and rocks hit it
+        where it stood when they came, at the start of the step.
         """
 
-        environment = getattr(self.model, "environment", None)
-        if environment is None or not environment.enabled or self.pos is None:
+        self._hazard_battery_loss = 0.0
+        if self.pos is None:
             return
+        environment = getattr(self.model, "environment", None)
+        if environment is not None and environment.enabled:
+            self._apply_meteors(environment)
+        storm = getattr(self.model, "storm", None)
+        if storm is not None and storm.enabled:
+            self._apply_lightning(storm)
+        rockfall = getattr(self.model, "rockfall", None)
+        if rockfall is not None and rockfall.enabled:
+            self._apply_rocks(rockfall)
+
+    def _hit_by_hazard_now(self) -> bool:
+        """A hazard (meteor, lightning, rocks, a collapsing edge) hit the
+        rover in this step."""
+
+        step = int(self.model.step_count)
+        return step in (self.last_meteor_hit_step, self.last_hazard_hit_step)
+
+    def _note_hit(self, kind: str) -> None:
+        step = int(self.model.step_count)
+        self.last_hazard_hit_step = step
+        self.last_hazard_kind = kind
+        self.hazard_hit_steps[kind] = step
+
+    def _apply_lightning(self, storm) -> None:
+        """Lightning strikes of this step: a direct hit when one came down on
+        the rover's cell (it drew it, standing in the open), the ground
+        current of strikes nearby."""
+
+        config = self.model.config.storm
+        start = tuple(self.previous_position or self.pos)
+        sheltered = is_shelter(self.model, start)
+        stats = self.hazard_stats["storm"]
+        if storm.strikes_this_step:
+            hull = battery = 0.0
+            hits = direct = 0
+            for strike in storm.strikes_this_step:
+                distance = hex_distance(start, strike.position)
+                lost_hull, lost_battery = config.damage(distance)
+                if lost_hull <= 0.0 and lost_battery <= 0.0:
+                    continue
+                hits += 1
+                direct += int(distance == 0)
+                hull += lost_hull
+                battery += lost_battery
+            if hits:
+                if sheltered:
+                    hull *= 1.0 - float(config.shelter_protection)
+                    battery *= 1.0 - float(config.shelter_protection)
+                before = self.battery
+                self.hull_condition = clamp(self.hull_condition - hull, 0.0, 100.0)
+                self.battery = clamp(self.battery - battery, 0.0, 100.0)
+                self._hazard_battery_loss += before - self.battery
+                stats["hits"] += hits
+                stats["direct_hits"] += direct
+                stats["damage"] += hull + (before - self.battery)
+                self.last_sky_hit_step = int(self.model.step_count)
+                self._note_hit("storm")
+                if self._cue_trial is not None:
+                    self._cue_trial["hit"] = True
+                self.model.record_event(
+                    "lightning_hit",
+                    rover_id=self.unique_id,
+                    position=start,
+                    hull=hull,
+                    battery=before - self.battery,
+                    direct=direct,
+                    sheltered=sheltered,
+                )
+        if storm.danger_in_reach(start) and not sheltered:
+            stats["exposed_steps"] += 1
+
+    def _apply_rocks(self, rockfall) -> None:
+        """Rocks of this step: on the rover's cell or next to it."""
+
+        start = tuple(self.previous_position or self.pos)
+        stats = self.hazard_stats["rockfall"]
+        if rockfall.rocks_this_step:
+            damage = 0.0
+            hits = direct = 0
+            for hit in rockfall.rocks_this_step:
+                distance = hex_distance(start, hit.position)
+                lost = rockfall.damage(distance)
+                if lost <= 0.0:
+                    continue
+                hits += 1
+                direct += int(distance == 0)
+                damage += lost
+            if hits:
+                self.hull_condition = clamp(self.hull_condition - damage, 0.0, 100.0)
+                stats["hits"] += hits
+                stats["direct_hits"] += direct
+                stats["damage"] += damage
+                self._note_hit("rockfall")
+                trial = self.ground_cues["tremor"].trial
+                if trial is not None:
+                    trial["hit"] = True
+                self.model.record_event(
+                    "rock_hit",
+                    rover_id=self.unique_id,
+                    position=start,
+                    damage=damage,
+                    direct=direct,
+                )
+        if rockfall.danger_in_reach(start):
+            stats["exposed_steps"] += 1
+
+    def _apply_meteors(self, environment) -> None:
         config = self.model.config.meteor
         if environment.impacts_this_step:
             distances = [
@@ -1565,6 +2215,8 @@ class Pioneer3DXAgent(mesa.Agent):
                 self.central_meteor_hits += hits.count(0)
                 self.meteor_damage += damage
                 self.last_meteor_hit_step = int(self.model.step_count)
+                self.last_sky_hit_step = self.last_meteor_hit_step
+                self._note_hit("meteor")
                 if self._cue_trial is not None:
                     self._cue_trial["hit"] = True
                 self.model.record_event(
@@ -1717,11 +2369,24 @@ class Pioneer3DXAgent(mesa.Agent):
         ):
             self.is_destroyed = True
             self.mission_status = "destroyed"
+            step = int(self.model.step_count)
+            hits = {kind for kind, hit_step in self.hazard_hit_steps.items() if hit_step == step}
             if self.hull_condition <= 0.0:
-                hit = self.last_meteor_hit_step == int(self.model.step_count)
-                self.loss_cause = "meteor" if hit else "hull"
+                hit = self.last_meteor_hit_step == step
+                if hit:
+                    self.loss_cause = "meteor"
+                else:
+                    cause = next(
+                        (kind for kind in ("collapse", "rockfall", "storm") if kind in hits),
+                        None,
+                    )
+                    self.loss_cause = "hull" if cause is None else (
+                        "lightning" if cause == "storm" else cause
+                    )
+            elif self.wheel_condition <= 0.0:
+                self.loss_cause = "collapse" if "collapse" in hits else "wheels"
             else:
-                self.loss_cause = "wheels" if self.wheel_condition <= 0.0 else "battery"
+                self.loss_cause = "lightning" if "storm" in hits else "battery"
             self.status_reason = LOSS_REASONS[self.loss_cause]
             self.model.record_event(
                 "destroyed",

@@ -44,6 +44,109 @@ export class TerrainRenderer {
     this.surfaceGroup = null;
     this.gorgeOverlayMesh = null;
     this.gorgeObjects = [];
+    // Cells whose terrain changed during the run: what they were at the
+    // start (type, colour, height, material) and what now marks them.
+    this.objectGroup = null;
+    this.changedCells = new Map();
+  }
+
+  /**
+   * Shows a cell whose terrain the simulation changed during the run: a
+   * large boulder left by rocks, an edge that broke off and slid down
+   * (src/model/model.py change_terrain). The same call with the cell's
+   * first type puts it back (after a reset).
+   *
+   * @param {{x: number, y: number, type: string, color?: string}} change New terrain.
+   * @returns {boolean} The cell was found.
+   */
+  changeCell(change) {
+    if (!this.terrain) {
+      return false;
+    }
+    const key = `${change.x},${change.y}`;
+    const cell = this.terrain.cells.find((item) => item.x === change.x && item.y === change.y);
+    if (!cell) {
+      return false;
+    }
+    const cube = this.cubeByCell.get(key);
+    let entry = this.changedCells.get(key);
+    if (!entry) {
+      entry = {
+        type: cell.type,
+        color: cell.color,
+        height: this.cellHeights.get(key),
+        material: cube?.material ?? null,
+        marker: null,
+      };
+      this.changedCells.set(key, entry);
+    }
+    const restoring = change.type === entry.type;
+    cell.type = change.type;
+    cell.color = restoring ? entry.color : change.color ?? cell.color;
+    if (entry.marker) {
+      entry.marker.removeFromParent();
+      this.gorgeObjects = this.gorgeObjects.filter(([object]) => object !== entry.marker);
+      entry.marker = null;
+    }
+    const overlay = this.overlayByCell.get(key);
+    if (overlay) {
+      overlay.visible = restoring;
+    }
+    if (cube && entry.material) {
+      // Cube maps: the cube takes the material of the new terrain; a broken
+      // edge sinks to a lower step.
+      cube.material = restoring ? entry.material : this.grid.materials.create(cell);
+      if (entry.height !== undefined) {
+        this.setHeight(change.x, change.y, restoring || change.type !== "SteepSlope" ? entry.height : entry.height * 0.7);
+      }
+    }
+    if (restoring) {
+      this.changedCells.delete(key);
+      return true;
+    }
+    const marker = this._changeMarker(cell, Boolean(cube && entry.material));
+    if (marker) {
+      entry.marker = marker;
+      this.gorgeObjects.push([marker, cell]);
+    }
+    return true;
+  }
+
+  /** Object that shows the new terrain of a changed cell (null: the cube does). */
+  _changeMarker(cell, onCube) {
+    let marker = null;
+    if (cell.type === "Boulders" || cell.type === "Ventifacts") {
+      marker = this.rocks.create(cell);
+    } else if (!onCube) {
+      // The gorge surface is one mesh: a darker patch marks the broken edge.
+      marker = new THREE.Mesh(
+        new THREE.CircleGeometry(0.48, 6).rotateX(-Math.PI / 2),
+        new THREE.MeshStandardMaterial({
+          color: 0x5a2a1c,
+          roughness: 1,
+          transparent: true,
+          opacity: 0.75,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+        }),
+      );
+    }
+    if (!marker) {
+      return null;
+    }
+    const parent = this.objectGroup ?? this.cubeByCell.get(`${cell.x},${cell.y}`)?.parent;
+    if (!parent) {
+      return null;
+    }
+    if (this.gorgeSurface) {
+      const [x, z] = centeredCellPosition(cell, this.terrain.width, this.terrain.height);
+      marker.position.set(x, this.heightAt(cell.x, cell.y) + 0.01, z);
+    } else {
+      marker.position.set(cell.x, this.heightAt(cell.x, cell.y), cell.y);
+    }
+    parent.add(marker);
+    return marker;
   }
 
   /**
@@ -287,6 +390,7 @@ export class TerrainRenderer {
 
       group.add(surfaceGroup, objectGroup);
       group.position.set(0, 0, 0);
+      this.objectGroup = objectGroup;
       return group;
     }
     const elevationUnitM = Number(terrain.elevation_unit_m) || 10;

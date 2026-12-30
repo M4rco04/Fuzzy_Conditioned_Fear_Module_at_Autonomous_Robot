@@ -42,8 +42,9 @@ def terrain_payload_from_model(model: MarsSimulation) -> dict[str, Any]:
         "width": model.grid.width,
         "height": model.grid.height,
         "cells": cells,
-        # Cells that shelter a rover from meteors (safe regolith next to
-        # boulders or a steep wall); static, so sent once with the terrain.
+        # Cells that shelter a rover from meteors and lightning (safe
+        # regolith next to large boulders). A boulder left by rocks makes new
+        # ones: the snapshot then carries the whole list again.
         "shelters": shelters,
     }
     if model.config.procedural_gorges_enabled:

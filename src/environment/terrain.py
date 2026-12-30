@@ -264,6 +264,10 @@ class SteepSlope(TerrainPatch):
             steepness_factor = self.slope - 26.0
             fall_prob = 1.0 / (1.0 + math.exp(-0.25 * steepness_factor))
             falls = rng.random() < fall_prob
+        fixed = getattr(rover.model.config, "steep_slope_fall_probability", None)
+        if fixed is not None:
+            # Scenario studies: a set chance of a fall instead of the physics.
+            falls = rng.random() < float(fixed)
         if falls:
             rover.is_overturned = True
             hull_damage = float(rng.normal(loc=40.0, scale=10.0))

@@ -185,10 +185,89 @@ def collect_rover_metrics(rover: Any) -> dict[str, Any]:
         "cue_imprints_one_act": int(rover.cue_imprints_one_act),
         "shelter_steps": int(rover.shelter_steps),
         "false_alarm_shelter_steps": int(rover.false_alarm_shelter_steps),
+        **hazard_rover_measures(rover),
         "target": rover.target,
         "final_position": rover.pos,
         "strategy_statistics": strategy_stats,
     }
+
+
+# Measures of the storms, rockfalls and edge collapses per rover, named
+# ``<hazard>_<measure>`` (src/agents/rover.py ``hazard_stats``): hits within
+# reach, direct hits, damage (hull, and battery for lightning), steps within
+# reach of the danger out of shelter; an edge collapse is a fall.
+HAZARD_MEASURES = {
+    "storm": ("hits", "direct_hits", "damage", "exposed_steps"),
+    "rockfall": ("hits", "direct_hits", "damage", "exposed_steps"),
+    "collapse": ("falls", "damage"),
+}
+
+
+# The four warning signals: the sky sign of a meteor shower, the dark storm
+# sky, the tremor before a rockfall and the tilt before an edge collapse.
+WARNING_SIGNALS = ("sky_sign", "storm_sky", "tremor", "tilt")
+_SKY_SIGNALS = {"meteor": "sky_sign", "storm": "storm_sky"}
+
+
+def signal_trials(rover: Any) -> dict[str, list[float]]:
+    """Association of each warning signal after each of its conditioning
+    trials, in order: one trial per event the rover lived through (own,
+    by radio or imprinted in one act)."""
+
+    trials: dict[str, list[float]] = {name: [] for name in WARNING_SIGNALS}
+    hazard_of = getattr(rover, "_sky_hazard_of", None)
+    for trial in getattr(rover, "cue_trials", []):
+        if hazard_of is None:
+            break
+        if "signature" not in trial or "V_after" not in trial:
+            continue
+        name = _SKY_SIGNALS.get(hazard_of(tuple(trial["signature"])))
+        if name is not None:
+            trials[name].append(float(trial["V_after"]))
+    for name, cue in getattr(rover, "ground_cues", {}).items():
+        if name in trials:
+            trials[name].extend(float(t["V_after"]) for t in cue.trials if "V_after" in t)
+    return trials
+
+
+def signal_peaks(rover: Any) -> dict[str, float]:
+    """Highest association each warning signal reached in the episode (after
+    any trial: own, by radio or imprinted in one act)."""
+
+    return {name: max([0.0, *values]) for name, values in signal_trials(rover).items()}
+
+
+def hazard_rover_measures(rover: Any) -> dict[str, Any]:
+    """Hits, damage and exposure per hazard, the ground signals' associations
+    and trials, the steps spent getting away from the walls, the warning
+    signals learnt (association at the response threshold at least once) and
+    the reactions started on a signal alone."""
+
+    stats = getattr(rover, "hazard_stats", {})
+    out: dict[str, Any] = {}
+    for hazard, values in stats.items():
+        for measure in HAZARD_MEASURES.get(hazard, ()):
+            value = values.get(measure, 0)
+            out[f"{hazard}_{measure}"] = float(value) if measure == "damage" else int(value)
+    for hazard, count in getattr(rover, "signal_reactions", {}).items():
+        out[f"{hazard}_signal_reactions"] = int(count)
+    model = getattr(rover, "model", None)
+    config = getattr(getattr(model, "config", None), "conditioned_fear", None)
+    if config is not None and hasattr(rover, "cue_trials"):
+        threshold = float(config.response_threshold)
+        learnt = {name: int(peak >= threshold) for name, peak in signal_peaks(rover).items()}
+        for name, flag in learnt.items():
+            out[f"{name}_learnt"] = flag
+        out["signals_learnt"] = sum(learnt.values())
+    for name, cue in getattr(rover, "ground_cues", {}).items():
+        out[f"{name}_association_final"] = float(rover.ground_association(name))
+        out[f"{name}_paired_trials"] = int(cue.paired_trials)
+        out[f"{name}_unpaired_trials"] = int(cue.unpaired_trials)
+        out[f"{name}_imprints_one_act"] = int(cue.imprints_one_act)
+    if hasattr(rover, "away_steps"):
+        out["away_steps"] = int(rover.away_steps)
+        out["false_alarm_away_steps"] = int(rover.false_alarm_away_steps)
+    return out
 
 
 def collect_episode_metrics(model: Any) -> dict[str, Any]:
@@ -273,12 +352,39 @@ def collect_episode_metrics(model: Any) -> dict[str, Any]:
         "unpaired_trials": sum(r.unpaired_trials for r in rovers),
         "shelter_steps": sum(r.shelter_steps for r in rovers),
         "false_alarm_shelter_steps": sum(r.false_alarm_shelter_steps for r in rovers),
+        **hazard_episode_measures(model, rovers),
         "steps": int(model.step_count),
         "termination_reason": model.termination_reason,
         "navigation_mode": model.config.navigation_mode,
         "mission_mode": model.config.mission_mode,
         "num_rovers": n,
     }
+
+
+def hazard_episode_measures(model: Any, rovers: list[Any]) -> dict[str, Any]:
+    """Events, hits, losses and reactions of the storms, rockfalls and edge
+    collapses, summed over the rovers (the meteors have their own keys)."""
+
+    out: dict[str, Any] = {}
+    hazards = getattr(model, "hazards", {})
+    for name in ("storm", "rockfall", "collapse"):
+        hazard = hazards.get(name)
+        if hazard is None:
+            continue
+        out[f"{name}_events"] = int(hazard.events)
+        out[f"{name}_false_alarms"] = int(hazard.false_alarms)
+    per_rover = [hazard_rover_measures(rover) for rover in rovers]
+    keys = [key for key in (per_rover[0] if per_rover else {}) if not key.endswith("_final")]
+    for key in keys:
+        out[key] = sum(measures[key] for measures in per_rover)
+    for name in ("tremor", "tilt"):
+        key = f"{name}_association_final"
+        if per_rover and key in per_rover[0]:
+            out[f"{name}_association_mean"] = _mean(m[key] for m in per_rover)
+    for cause in ("lightning", "rockfall", "collapse"):
+        out[f"lost_to_{cause}"] = sum(1 for r in rovers if r.loss_cause == cause)
+    out["terrain_changes"] = len(getattr(model, "terrain_changes", []))
+    return out
 
 
 def model_step_rows(model: Any) -> list[dict[str, Any]]:
@@ -296,9 +402,12 @@ def rover_step_rows(model: Any) -> list[dict[str, Any]]:
 
 
 __all__ = [
+    "WARNING_SIGNALS",
     "collect_episode_metrics",
     "collect_rover_metrics",
     "model_step_rows",
     "rover_step_rows",
     "setup_datacollector",
+    "signal_peaks",
+    "signal_trials",
 ]

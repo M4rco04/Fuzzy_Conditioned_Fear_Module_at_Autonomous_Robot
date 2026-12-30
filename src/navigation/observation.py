@@ -129,6 +129,10 @@ def build_observation(rover: Pioneer3DXAgent) -> Observation:
         sky_changed=bool(rover.sky_changed),
         shower_active=bool(rover.sees_shower),
         cue_fear=float(getattr(rover, "cue_fear", lambda: 0.0)()),
+        storm_active=bool(getattr(rover, "sees_storm", False)),
+        rockfall_active=bool(getattr(rover, "sees_rockfall", False)),
+        collapse_active=bool(getattr(rover, "feels_collapse", False)),
+        ground_fear=float(getattr(rover, "ground_cue_fear", lambda: 0.0)()),
     )
 
 

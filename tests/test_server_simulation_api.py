@@ -361,6 +361,8 @@ def test_the_snapshot_shows_where_the_rover_shelters():
                             duration_steps=8),
         conditioned_fear=ConditionedFearConfig(enabled=True)))
     model = runtime.session.model
+    # A learnt sign: only conditioned fear sends the rover to a shelter.
+    model.rovers()[0].learn_cue(tuple(model.config.meteor.sky_signature), paired=True)
     snapshot = runtime.trigger_meteor()
     states = []
     for _ in range(12):
@@ -374,7 +376,7 @@ def test_the_snapshot_shows_where_the_rover_shelters():
         if rover["shelter_state"] is None:
             assert rover["shelter_target"] is None
         snapshot = runtime.step()
-    # The innate response starts when the meteors fall and ends with them.
+    # The flight starts on the sign and ends with the shower.
     assert {"seeking", "in_shelter", "no_shelter"} & set(states)
     for _ in range(40):
         snapshot = runtime.step()

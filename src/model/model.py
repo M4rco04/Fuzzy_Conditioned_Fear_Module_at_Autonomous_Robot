@@ -15,7 +15,13 @@ import numpy as np
 from config.config import DEFAULT_CONFIG, SimulationConfig
 from src.agents.rover import Pioneer3DXAgent
 from src.communication.swarm import SwarmBroadcaster
-from src.environment.events import EnvironmentEvents
+from src.environment.events import (
+    CollapseEvents,
+    EnvironmentEvents,
+    HazardEvents,
+    RockfallEvents,
+    StormEvents,
+)
 from src.environment.generator import MarsMapGenerator
 from src.environment.real_maps import RealMapGenerator
 from src.environment.terrain import (
@@ -23,7 +29,7 @@ from src.environment.terrain import (
     TerrainPatch,
     TerrainType,
 )
-from src.model.types import Position, hex_distance, squeezed
+from src.model.types import RGB, Position, hex_distance, squeezed
 from src.navigation.registry import create_strategy
 
 HAZARDOUS_TERRAIN = {
@@ -81,6 +87,15 @@ class MarsSimulation(mesa.Model):
         self.radio_packets_received = 0
         self.termination_reason: str | None = None
         self.step_count = 0
+        # One counter for the events of all hazards, so an event id names
+        # one event whatever its kind.
+        self._event_counter = 0
+        # Changes of the terrain (rockfall boulders, collapsed edges): a
+        # version per change, the version of the last change per cell and the
+        # list of changes for the viewer.
+        self.terrain_version = 0
+        self.terrain_epoch: dict[Position, int] = {}
+        self.terrain_changes: list[dict[str, Any]] = []
         # Size of one hex cell [m] and where the terrain comes from.
         self.cell_m = self.config.resolved_cell_m
         self.map_info: dict[str, Any] = {"map": "layout", "cell_m": self.cell_m}
@@ -111,9 +126,21 @@ class MarsSimulation(mesa.Model):
             range_hex=int(self.config.R_radio),
             enabled=bool(self.config.radio_enabled),
         )
-        # Sudden changes of the environment (meteor showers); a no-op unless
-        # ``config.meteor.enabled``. Own random stream, see events.py.
+        # Sudden changes of the environment, each a no-op unless enabled in
+        # its config; own random streams, see events.py. ``environment`` (the
+        # meteor showers) keeps its name from the time it was the only one.
         self.environment = EnvironmentEvents(self)
+        self.storm = StormEvents(self)
+        self.rockfall = RockfallEvents(self)
+        self.collapse = CollapseEvents(self)
+        self.hazards: dict[str, HazardEvents] = {
+            "meteor": self.environment,
+            "storm": self.storm,
+            "rockfall": self.rockfall,
+            "collapse": self.collapse,
+        }
+        self.hazards_enabled = any(hazard.enabled for hazard in self.hazards.values())
+        self.sky_enabled = bool(self.environment.enabled or self.storm.enabled)
         self._setup_rovers()
 
         from src.analytics.metrics import setup_datacollector
@@ -439,6 +466,81 @@ class MarsSimulation(mesa.Model):
     def terrain_at(self, position: Position) -> TerrainPatch | None:
         return self._terrain_by_pos.get(tuple(position))
 
+    def change_terrain(
+        self,
+        position: Position,
+        terrain_cls: type[TerrainPatch],
+        *,
+        elevation: float | None = None,
+        slope: float | None = None,
+        cause: str = "",
+    ) -> TerrainPatch:
+        """Replace the terrain of one cell (a boulder left by a rockfall, an
+        edge that broke off).
+
+        The rovers see the new terrain when their cameras next look at the
+        cell; the readings of the old terrain are not averaged into it
+        (``terrain_epoch``).
+        """
+
+        position = tuple(position)  # type: ignore[assignment]
+        old = self._terrain_by_pos[position]
+        self.terrain_version += 1
+        patch = terrain_cls(
+            20_000_000 + self.terrain_version,
+            self,
+            float(old.elevation if elevation is None else elevation),
+            float(old.slope if slope is None else slope),
+        )
+        self.grid.remove_agent(old)
+        self.grid.place_agent(patch, position)
+        self._terrain_by_pos[position] = patch
+        self.terrain_epoch[position] = self.terrain_version
+        if patch.traversable:
+            self.traversable_cells = self.traversable_cells | {position}
+        else:
+            self.traversable_cells = self.traversable_cells - {position}
+            self._discovered_cells.discard(position)
+        change = {
+            "step": int(self.step_count),
+            "x": int(position[0]),
+            "y": int(position[1]),
+            "type": type(patch).__name__,
+            "color": patch.color,
+            "elevation": float(patch.elevation),
+            "slope": float(patch.slope),
+            "cause": cause,
+        }
+        self.terrain_changes.append(change)
+        self.record_event(
+            "terrain_changed",
+            position=position,
+            terrain=type(patch).__name__,
+            previous=type(old).__name__,
+            cause=cause,
+        )
+        return patch
+
+    # ------------------------------------------------------------------
+    # Hazards
+    # ------------------------------------------------------------------
+    def next_event_id(self) -> int:
+        self._event_counter += 1
+        return self._event_counter
+
+    def sky_event(self) -> HazardEvents:
+        """The sky hazard of the current (or last) sky event."""
+
+        if self.storm.event_id > self.environment.event_id:
+            return self.storm
+        return self.environment
+
+    def sky_signature(self) -> RGB:
+        """True colour of the sky in this step (rovers read it with noise)."""
+
+        storm = self.storm.sky_signature if self.storm.enabled else None
+        return storm if storm is not None else self.environment.sky_signature
+
     def rover_at(
         self, position: Position, exclude_id: int | None = None
     ) -> Pioneer3DXAgent | None:
@@ -503,9 +605,10 @@ class MarsSimulation(mesa.Model):
         # Expose the step that is about to execute so agents stamp events,
         # fear records and radio packets with the correct time.
         self.step_count = self._steps + 1
-        # The sky changes before the rovers act, so they see this step's sign
-        # and take this step's impacts.
-        self.environment.tick(self)
+        # The hazards change before the rovers act, so they sense this step's
+        # signals and take this step's impacts.
+        for hazard in self.hazards.values():
+            hazard.tick(self)
         self.schedule.step()
         self.step_count = self._steps
         self.swarm.process_signals(self)

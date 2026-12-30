@@ -89,9 +89,9 @@ SPARSE = {(7, 4): "Boulders", (7, 5): "Boulders", (2, 10): "Boulders", (13, 1): 
 
 
 def test_conditioning_reduces_shower_damage():
-    """The anticipatory response pays: compared with a rover that shelters
-    only when meteors already fall (innate response, conditioning off), the
-    conditioned rover is in its shelter when the shower starts.
+    """Conditioned fear pays: compared with a rover without conditioning,
+    which never flees, the conditioned rover is in its shelter when the shower
+    starts.
 
     Five announced showers (warning 6, shower 8 steps), light damage; the sum
     over 20 maps, since single runs depend on where the rover is."""
@@ -110,7 +110,7 @@ def test_conditioning_reduces_shower_damage():
             run(model, showers[-1] + 16)
             assert not rover.is_destroyed
             if not conditioned:
-                assert rover.shelter_steps > 0  # the innate response works
+                assert rover.shelter_steps == 0  # no conditioned fear, no flight
             damage[conditioned] = rover.damage_during_shower
             totals[conditioned] += rover.damage_during_shower
         better += damage[True] < damage[False]
@@ -121,7 +121,8 @@ def test_conditioning_reduces_shower_damage():
 def test_the_fuzzy_rover_never_shelters_on_the_sign_alone():
     """The fuzzy rules know nothing of the sign: the conditioned rover
     shelters at the false alarms until its fear is extinguished, the fuzzy
-    rover at none of them."""
+    rover, which has no fear module, at none of them and not even while
+    meteors fall."""
 
     emotional_model, emotional = scenario()
     fuzzy_model, fuzzy = scenario("fuzzy")
@@ -129,4 +130,5 @@ def test_the_fuzzy_rover_never_shelters_on_the_sign_alone():
     run(fuzzy_model, 122)
     assert emotional.false_alarm_shelter_steps > 0
     assert fuzzy.false_alarm_shelter_steps == 0
+    assert fuzzy.shelter_steps == 0
     assert fuzzy.cue_association() == 0.0

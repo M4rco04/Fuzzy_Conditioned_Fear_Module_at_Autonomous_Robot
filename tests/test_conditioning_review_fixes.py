@@ -59,6 +59,7 @@ def test_shelter_comes_before_solar_charging():
     meteor = MeteorConfig(enabled=True, trigger="manual", zone_radius=None, intensity=0.0,
                           warning_steps=1, duration_steps=10)
     model, rover = _known_world({BOULDER: "Boulders"}, meteor, battery=30.0)
+    rover.learn_cue(SIGN, paired=True)
     model.environment.trigger_shower()
     for _ in range(8):
         model.step()
@@ -71,6 +72,7 @@ def test_charging_goes_on_when_no_shelter_is_in_reach():
     meteor = MeteorConfig(enabled=True, trigger="manual", zone_radius=None, intensity=0.0,
                           warning_steps=1, duration_steps=10)
     model, rover = _known_world({}, meteor, battery=30.0)
+    rover.learn_cue(SIGN, paired=True)
     assert not any(is_shelter(model, cell) for cell in model.traversable_cells)
     model.environment.trigger_shower()
     for _ in range(4):
@@ -358,7 +360,7 @@ def test_camera_noise_does_not_split_the_learnt_sign(sigma):
     assert seen and expressed == seen
 
 
-def test_the_innate_response_holds_until_the_shower_ends():
+def test_the_rover_stays_alert_until_the_shower_ends():
     model = cue_model(meteor=MeteorConfig(
         enabled=True, trigger="manual", zone_center=(5, 5), zone_radius=1, intensity=0.0,
         warning_steps=1, duration_steps=6, impact_radius=0), rover_at=(5, 5), width=14, height=14)

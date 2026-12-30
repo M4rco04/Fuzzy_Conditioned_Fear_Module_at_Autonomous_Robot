@@ -37,34 +37,47 @@ W scenariuszach ważne są trzy cechy tego algorytmu:
 - **Najcenniejsze są okoliczności, które poprzedzają zdarzenie** (2017). Dzięki nim łazik wycofuje się, zanim coś mu się
   stanie.
 
-Jak te kroki działają w symulacji i czym różnią się od artykułów, opisuje [README](../README.md) (2.9 i 7.3–7.5).
+Jak te kroki działają w symulacji i czym różnią się od artykułów, opisuje [README](../README.md) (2.10 i 7.3–7.5).
+
+**Odruch i lęk warunkowy.** Przy zagrożeniach nagłych (S1–S4) sama ucieczka jest zaprogramowanym odruchem (Bielecki
+2014): przed meteorytami i piorunami do skał, czyli na bezpieczny grunt przy dużych głazach, które przejmują 80%
+obrażeń, a przed kamieniami i oberwaną krawędzią od ściany. Uruchamia ją jednak dopiero lęk warunkowy: wyuczony sygnał
+budzi lęk (V ≥ 0,5), lęk podnosi stres, a stres wyzwala ucieczkę, która trwa do końca zagrożenia. Zagrożenie, którego
+sygnału łazik jeszcze nie zna, powoduje tylko obrażenia i stres, bez ucieczki. Do 28 grudnia 2026 łazik uciekał także
+przed samym zagrożeniem. Teorię opisuje [README](../README.md) (2.6).
 
 ## Stan realizacji
 
 | Scenariusz | Pochodzenie zagrożenia | Symulacja w Pythonie | Animacja 3D |
 |---|---|---|---|
 | S1. Deszcz meteorytów | spoza artykułów | działa (`--meteors`), z polem rażenia | działa na łazika symulacji |
-| S2. Burza piaskowa z wyładowaniami | spoza artykułów | tylko pył, bez wyładowań | pokaz lęku warunkowego |
-| S3. Osunięcie się krawędzi wąwozu | spoza artykułów | brak | pokaz lęku warunkowego |
-| S4. Lawina kamieni w wąwozie | spoza artykułów | brak | pokaz lęku warunkowego |
+| S2. Burza piaskowa z wyładowaniami | spoza artykułów | działa (`--storms`): burza z piorunami; burza pyłowa osobno, jako nieruchomy teren | działa na łazika symulacji; pokaz zostaje |
+| S3. Osunięcie się krawędzi wąwozu | spoza artykułów | działa (`--collapses`) na krawędzi stromej ściany | działa na łazika symulacji; pokaz zostaje |
+| S4. Lawina kamieni w wąwozie | spoza artykułów | działa (`--rockfalls`) na dnie wąwozu, u podnóża jego ścian | działa na łazika symulacji; pokaz zostaje |
 | S5. Utknięcie w sypkim piasku | artykuł z 2025 | działa | brak |
 | S6. Ugrzęźnięcie w solnisku | spoza artykułów | brak | brak |
 | S7. Zsunięcie się ze stromego zbocza | wzmianka w artykule z 2025 | częściowo | brak |
 | S8. Rozładowanie baterii w głębokim cieniu | spoza artykułów | działa | brak |
 | S9. Uszkodzenie koła na ostrym kamieniu | artykuł z 2017 | działa | brak |
 
-Lęku warunkowego uczą się w symulacji łaziki w trybach `emotional` i `swarm_emotional`. Tryb `hybrid` ocenia teren
-regułami fuzzy (zagrożenia znane z góry), a znaku na niebie uczy się tak jak łazik z lękiem (zagrożenie niespodziewane).
+Sygnałów zagrożeń nagłych (znak na niebie, ciemne niebo burzy, drgania, przechył) uczą się w symulacji łaziki w trybach
+`emotional`, `swarm_emotional` i `hybrid`; tylko one uciekają przed tymi zagrożeniami. Tryb `hybrid` ocenia teren regułami
+fuzzy (zagrożenia znane z góry), a na zagrożenia niespodziewane reaguje tak jak łazik z lękiem. Tryby `fuzzy` i `online`
+nie mają modułu lęku i nie reagują na zagrożenia nagłe wcale (`fuzzy` od 18 grudnia). Plan testów tych zagrożeń:
+[plan_testow_zagrozen.md](plan_testow_zagrozen.md).
 
 Animacje są w panelu **HAZARDS · CONDITIONED FEAR** przeglądarki (`uv run server`):
 
-- **In the simulation** (S1): przycisk *Meteor shower* wywołuje deszcz wokół łazika wybranego w panelu symulacji, a
-  *Sign only (false alarm)* sam znak na niebie. Łazik reaguje tak jak w symulacji, zależnie od trybu. Panel pokazuje
-  jego pamięć krótkotrwałą, siłę lęku przed znakiem z progiem reakcji, samą reakcję i stan kadłuba, a na ziemi widać
-  pole rażenia każdego meteorytu.
-- **Demonstrations** (S2–S4): pokazy na osobnym łaziku, bez wpływu na symulację. Za pierwszym razem łazik obrywa (kadłub
-  −30), alarm zapisuje okoliczności sprzed wypadku, a następnym razem łazik rozpoznaje je i wycofuje się w porę. Łazik
-  kontrolny (*No fear (control)*) niczego się nie uczy, więc czwarty wypadek go niszczy.
+- **In the simulation** (S1–S4): po dwa przyciski na zagrożenie: *Meteor shower* / *Sign only (false alarm)*, *Storm* /
+  *Dark sky only*, *Rock avalanche* / *Tremor only*, *Edge collapse* / *Tilt only*. Pierwszy wywołuje sygnał i
+  zagrożenie wokół łazika wybranego w panelu symulacji (lawinę w najbliższym mu wąwozie, osunięcie przy najbliższej
+  mu ścianie), drugi sam sygnał. Łazik reaguje tak jak w symulacji, zależnie od trybu. Panel pokazuje jego pamięć krótkotrwałą, siłę lęku przed
+  sygnałem z progiem reakcji, samą reakcję i stan kadłuba, a scena: pole rażenia meteorytów, pioruny, spadające kamienie,
+  oberwaną krawędź i nowe głazy.
+- **Demonstrations** (S2–S4): pokazy na osobnym łaziku, bez wpływu na symulację, objaśniające algorytm krok po kroku. Za
+  pierwszym razem łazik obrywa (kadłub −30), alarm zapisuje okoliczności sprzed wypadku, a następnym razem łazik
+  rozpoznaje je i wycofuje się w porę. Łazik kontrolny (*No fear (control)*) niczego się nie uczy, więc czwarty wypadek
+  go niszczy.
 
 ## Scenariusze
 
@@ -81,7 +94,7 @@ Każdy scenariusz jest opisany krokami algorytmu: przebieg pierwszego zdarzenia,
   głazach.
 - **Artykuły:** podobny przykład podaje artykuł z 2017: zwierzę, które na polu zaatakował drapieżny ptak, unika potem
   otwartych przestrzeni.
-- **Symulacja:** działa (`--meteors`), opis niżej. Szczegóły: [README](../README.md) (2.6, 6.10 i 7.5).
+- **Symulacja:** działa (`--meteors`), opis niżej. Szczegóły: [README](../README.md) (2.6, 2.7, 6.10 i 7.5).
 
 **Koszt uderzenia (pole rażenia).** Meteoryt, który spadnie na pole łazika, niszczy go. Odłamki rozlatują się od miejsca
 uderzenia, więc łazik oddalony o d pól traci 35/d² punktów kadłuba, najdalej 3 pola od uderzenia
@@ -98,9 +111,10 @@ uderzenia, więc łazik oddalony o d pól traci 35/d² punktów kadłuba, najdal
 **Uczenie się.** Każdy punkt utraconego kadłuba to 4 punkty stresu. Uderzenie w sąsiednie pole daje stres 140, powyżej
 progu alarmu `S_crit` = 55: łazik je przeżywa i jednym aktem zapamiętuje znak na niebie (V = 1). Uderzenie dwa lub trzy
 pola dalej (stres 35 albo 15,6) łazik odczuwa, ale samo nie wywołuje alarmu. Trafienie centralne niczego nie uczy, bo
-łazik ginie; w artykułach też wzorzec zapisuje tylko ten, kto zdarzenie przeżył. Lęk rośnie także stopniowo: każdy
-deszcz po znaku, nawet bez trafienia, dodaje 0,35·(1 − V) (Rescorla–Wagner; artykuł z 2025 opisuje takie warunkowanie
-dla bodźców, które nie zagrażają agentowi). Sam znak bez deszczu mnoży V przez 0,8; tego wygaszania w artykułach nie ma.
+łazik ginie; w artykułach też wzorzec zapisuje tylko ten, kto zdarzenie przeżył. Lęk rośnie także bez alarmu: każdy
+deszcz po znaku, nawet bez trafienia, dodaje 0,75·(1 − V) (Rescorla–Wagner; artykuł z 2025 opisuje takie warunkowanie
+dla bodźców, które nie zagrażają agentowi). Już jedna para daje V = 0,75, powyżej progu reakcji 0,5: warunkowanie lęku
+zachodzi w jednej próbie (Fanselow 1990), więc następny znak sam podnosi stres i wysyła łazika do schronienia. Sam znak bez deszczu mnoży V przez 0,8; tego wygaszania w artykułach nie ma.
 
 **Reakcja.** Tak reagują łaziki z lękiem warunkowym (`emotional`, `swarm_emotional`, `hybrid`); V to siła lęku przed
 znakiem:
@@ -110,11 +124,12 @@ znakiem:
 | Znak na niebie, V < 0,25 | Jedzie dalej z misją. |
 | Znak, 0,25 ≤ V < 0,5 | Zwalnia: co drugi krok czeka i nie wjeżdża na pola, których jeszcze nie widział. |
 | Znak, V ≥ 0,5 | Jedzie do najbliższego znanego schronienia w zasięgu 6 ruchów i czeka w nim. |
-| Meteoryty spadają w jego zasięgu | Chowa się bez względu na V (reakcja wrodzona, ale bez ostrzeżenia) i czeka do końca deszczu. |
+| Meteoryty spadają w jego zasięgu, V < 0,5 | Nie ucieka: ponosi obrażenia, które podnoszą stres. Alarm po trafieniu zapisuje znak; jeśli V sięgnie 0,5, łazik ucieka jeszcze w tym samym deszczu. |
+| Meteoryty spadają w jego zasięgu, V ≥ 0,5 | Jedzie dalej do schronienia albo czeka w nim do końca deszczu. |
 | Brak znanego schronienia w zasięgu 6 ruchów | Jedzie dalej z misją: stojąc na otwartym terenie, niczego nie zyskuje, a jadąc, może trafić na schronienie albo wyjechać ze strefy. |
 
-Droga do schronienia omija teren, z którego łazik by się wycofał. Dla porównania reguły łazika `fuzzy` nic nie wiedzą o
-znaku, więc chowa się dopiero wtedy, gdy meteoryty spadają, a `online` nie reaguje wcale.
+Droga do schronienia omija teren, z którego łazik by się wycofał. Dla porównania łaziki `fuzzy` i `online` nie mają
+modułu lęku i nie chowają się wcale, ani na znak, ani gdy meteoryty już spadają.
 
 **Dlaczego schronienie, a nie cofanie.** Algorytm z artykułów cofa łazika, aż okoliczności przestaną być podobne do
 wzorca. To działa przy niebezpiecznym miejscu, ale znak jest na niebie i widać go wszędzie. Meteoryty spadają w strefie
@@ -123,20 +138,18 @@ o promieniu 8 pól, a przez 3 kroki ostrzeżenia łazik odjedzie najwyżej o 3 p
 z 38,2% do 46,7% (mapy 100–249, 2 i 3 meteoryty na krok, jeszcze przy dawnej regule schronienia, test parami, p <
 0,0001), a promień szukania 8 lub 10 ruchów zamiast 6 nic nie zmienił.
 
-**Wyniki.** Badanie `uv run study --parts meteors` (200 odłożonych map na każdym terenie, 15 grudnia 2026): jeden łazik
+**Wyniki.** Badanie `uv run study --parts meteors` (200 odłożonych map na każdym terenie, 28 grudnia 2026): jeden łazik
 w eksploracji, teren oceniają wszędzie te same reguły fuzzy, a łaziki różnią się tylko reakcją na niebo. Przeżycie przy
-domyślnych 2 meteorytach na krok, Mars / Atakama:
+domyślnych 2 meteorytach na krok, Mars / Atakama / mapa z wąwozem:
 
 | Reakcja na niebo | 5 deszczy + 5 fałszywych alarmów | 10 deszczy |
 |---|---|---|
-| Brak | 49,5% / 40,0% | 24,5% / 20,5% |
-| Tylko wrodzona (schronienie, gdy meteoryty już spadają; tak reaguje `fuzzy`) | 71,0% / 55,5% | 41,0% / 26,0% |
-| Lęk warunkowy (tryb `hybrid`) | 75,0% / 62,0% | 52,0% / 35,0% |
+| Brak (tak jeździ `fuzzy`) | 49,5% / 40,0% / 61,5% | 24,5% / 20,5% / 51,0% |
+| Lęk warunkowy (tryb `hybrid`) | 70,5% / 54,5% / 77,0% | 43,0% / 31,5% / 69,5% |
 
-Średnio po gęstościach od 1 do 8 meteorytów na krok lęk warunkowy przeżywa o 4–6,5 punktu procentowego częściej niż sama
-reakcja wrodzona (p ≤ 0,014 po poprawce Holma, na obu mapach). Ceną są fałszywe alarmy: przy każdym łazik z lękiem
-spędza w schronieniu 1,1–1,3 kroku, a łazik bez wyuczonego znaku, także `fuzzy`, wcale. Na Atakamie, gdzie schronień
-jest mniej, zysk z lęku jest mniejszy. Pełne tabele: [README](../README.md) (9.3).
+Średnio po gęstościach od 1 do 8 meteorytów na krok łazik z lękiem warunkowym przeżywa o 9–15 punktów procentowych
+częściej niż łazik bez reakcji (p < 0,001 po poprawce Holma na każdej mapie). Ceną są fałszywe alarmy: przy każdym łazik
+z lękiem spędza w schronieniu 1,2–1,6 kroku, a łazik bez wyuczonego znaku wcale. Pełne tabele: [README](../README.md) (9.3).
 
 **Animacja w przeglądarce.** Przycisk *Meteor shower* w panelu **HAZARDS · CONDITIONED FEAR** nie odtwarza nagrania,
 tylko wywołuje zdarzenie w symulacji Pythona: znak na niebie, a po 3 krokach deszcz wokół łazika wybranego w panelu
@@ -157,12 +170,23 @@ znak, który wygasza lęk.
   rozszerzenie algorytmu.
 - **Uwaga:** wyładowania są rzadkie, ale lękowi warunkowemu to nie przeszkadza: wystarczy jedno, jeśli elektronika je
   przetrwa.
-- **Symulacja:** burza pyłowa (`DustStorm`) jest nieruchomym obszarem, który skraca zasięg kamer i osłabia ładowanie.
-  Wyładowań, pola elektrycznego i stanu elektroniki nie ma. Łazik z niską baterią nie ładuje się w cieniu pyłu, jeśli
-  starczy mu energii na dojazd do nasłonecznionego bezpiecznego gruntu z zapasem 20 punktów (`solar_reserve`). Ładuje
-  się przy burzy tylko wtedy, gdy dalej by nie dojechał.
-- **Animacja:** pokaz *Dust storm with lightning*. Pierwsze wyładowanie uszkadza łazika i uczy go wzorca (ciemniejące
-  niebo, pył, słabnące ładowanie); przy drugiej burzy łazik wycofuje się, zanim uderzy piorun.
+- **Symulacja:** działa (`--storms`, `StormConfig`), jako burza z piorunami osobna od burzy pyłowej:
+  - **sygnał:** niebo ciemnieje i nabiera fioletowej barwy na 3 kroki przed burzą i w jej trakcie; kamera odczytuje
+    tę barwę z szumem, a łazik uczy się jej osobno od znaku przed meteorytami;
+  - **zagrożenie:** przez 8 kroków w strefie o promieniu 6 bije średnio 1 piorun na krok. Łazik na otwartym terenie
+    jest najwyższym punktem w okolicy, więc piorun, który spada najwyżej pole od niego, trafia w niego: kadłub −35 i
+    bateria −15 (stres 215, alarm, który łazik przeżywa i który zapisuje sygnał jednym aktem). Prąd w gruncie odbiera
+    6/d² kadłuba i 2/d² baterii do 2 pól;
+  - **bez wyuczonego sygnału** same pioruny powodują tylko obrażenia i stres, bez ucieczki;
+  - **lęk warunkowy:** na wyuczone ciemne niebo łazik jedzie do skał przed pierwszym piorunem i zostaje tam do końca
+    burzy. Przy dużych głazach nie przyciąga piorunów i traci tylko 20% prądu z gruntu. Ciemne niebo bez burzy
+    wygasza lęk. Maszt i stan elektroniki nie są modelowane, a cios przyjmują kadłub i bateria;
+  - **burza pyłowa** (`DustStorm`) zostaje nieruchomym obszarem, który skraca zasięg kamer i osłabia ładowanie. Łazik z
+    niską baterią nie ładuje się w cieniu pyłu, jeśli starczy mu energii na dojazd do nasłonecznionego bezpiecznego
+    gruntu z zapasem 20 punktów (`solar_reserve`). Ładuje się przy burzy tylko wtedy, gdy dalej by nie dojechał.
+- **Animacja:** przyciski *Storm* i *Dark sky only* działają na łazika symulacji: niebo ciemnieje, a każdy piorun z
+  symulacji uderza w scenę. Pokaz *Dust storm with lightning* zostaje: pierwsze wyładowanie uszkadza łazika i uczy go
+  wzorca (ciemniejące niebo, pył, słabnące ładowanie); przy drugiej burzy łazik wycofuje się, zanim uderzy piorun.
 
 ### S3. Osunięcie się krawędzi wąwozu
 
@@ -171,10 +195,20 @@ znak, który wygasza lęk.
 - **Wzorzec:** jazda tuż przy krawędzi: brak gruntu po jednej stronie, wygląd skraju i narastający przechył.
 - **Następnym razem:** gdy odczyty znów wskazują na bliskość krawędzi, łazik cofa się od niej i prowadzi trasę dalej od
   skraju. Boi się każdej podobnej krawędzi, nie tylko tej, która się osunęła.
-- **Symulacja:** osunięcia nie ma. Na mapie z wąwozami (`--map procedural --gorges`) ściany są stromymi zboczami, na
-  których łazik może się wywrócić, i tego już się uczy.
-- **Animacja:** pokaz *Ravine edge collapse* (przycisk *Carve ravine* rzeźbi wąwóz na scenie). Za pierwszym razem
-  krawędź osuwa się pod łazikiem; za drugim łazik rozpoznaje skraj i odjeżdża od niego.
+- **Symulacja:** działa (`--collapses`, `CollapseConfig`). Krawędź to przejezdne pola obok stromej ściany, położone
+  wyżej od niej:
+  - **sygnał:** gdy łazik stoi na krawędzi, z prawdopodobieństwem 0,05 na krok zaczyna się ona osuwać: przez 2 kroki
+    grunt się przechyla i pęka (czuć to na osuwającym się odcinku i pole wokół);
+  - **zagrożenie:** odcinek krawędzi o promieniu 1 odrywa się i staje stromym zboczem. Łazik, który na nim został,
+    spada: wywraca się (wstaje z prawdopodobieństwem 0,7), traci 30 punktów kadłuba i 20 kół (stres 200, alarm);
+  - **lęk warunkowy:** krawędź odrywa się, zanim łazik zdąży ruszyć, więc ratuje go tylko reakcja na sygnał:
+    na wyuczony przechył cofa się z krawędzi na pole z dala od stromych ścian, zanim krawędź się oberwie;
+  - **wzorcem jest przechył,** a nie wygląd skraju. Przechył, po którym grunt się uspokaja, wygasza lęk;
+  - na mapach prawdziwych rzeźba jest syntetyczna i krawędź pokrywa się z podnóżem ściany, więc osunięcie ma sens
+    głównie na mapie z wąwozami (`--map procedural --gorges`).
+- **Animacja:** przyciski *Edge collapse* i *Tilt only* działają na łazika symulacji: krawędź pęka, a potem odrywa się
+  w chmurze pyłu i zapada. Pokaz *Ravine edge collapse* zostaje (przycisk *Carve ravine* rzeźbi wąwóz na scenie): za
+  pierwszym razem krawędź osuwa się pod łazikiem; za drugim łazik rozpoznaje skraj i odjeżdża od niego.
 
 ### S4. Lawina kamieni w wąwozie
 
@@ -186,13 +220,33 @@ znak, który wygasza lęk.
   zdarzeniu boi się też samych ciasnych miejsc, więc może omijać wąwozy, w których nic mu nie grozi.
 - **Artykuły:** artykuł z 2017 objaśnia lęk na podobnym przykładzie: zwierzę, które drapieżnik zaatakował w ciasnym
   wąwozie, powinno potem unikać ciasnych miejsc.
-- **Symulacja:** brak.
-- **Animacja:** pokaz *Rock avalanche in the ravine*. Za pierwszym razem głazy uderzają w łazika; za drugim łazik
-  wycofuje się, gdy tylko zadrży grunt.
+- **Symulacja:** działa (`--rockfalls`, `RockfallConfig`). Kamienie spadają tylko w wąwozie, ze ścian na jego dno. Dno
+  wąwozu to przejezdne pole, które wzdłuż jednej z trzech osi siatki ma po obu stronach, najwyżej 6 pól dalej, wyższą
+  od siebie ścianę (`gorge_width`); ściana to spójny ciąg co najmniej 6 stromych pól (`wall_min_cells`). Samotny głaz,
+  zbocze wydmy ani pojedyncza ściana na otwartym terenie nie tworzą wąwozu i nic tam nie spada. Podnóże ściany to
+  przejezdne pola najwyżej 1 pole od stromej ściany, położone niżej od niej:
+  - **wyzwalacz losowy:** w każdym kroku, w którym łazik stoi na dnie wąwozu, lawina zaczyna się nad nim z
+    prawdopodobieństwem 0,02 (do 17 grudnia 0,005 na krok, gdziekolwiek łazik był, u podnóża dowolnej stromej ściany,
+    także samotnego głazu na równinie);
+  - **sygnał:** przez 2 kroki grunt drży; czuć to w strefie i do 2 pól od niej;
+  - **zagrożenie:** przez 3 kroki kamienie spadają na podnóże ścian wąwozu w strefie o promieniu 4: każde pole z
+    prawdopodobieństwem 0,2 na krok. Na środku szerokiego dna łazik jest poza ich zasięgiem. Kamień odbiera 30 punktów
+    kadłuba łazikowi na tym polu (stres 120, alarm) i 8 łazikowi obok. Głazy nie osłaniają, bo to one spadają. Kamień,
+    który zatrzyma się na pustym polu, zostaje na nim jako duży głaz z prawdopodobieństwem 0,2: teren się zmienia, a
+    obok nowego głazu przybywa schronienia przed meteorytami i piorunami;
+  - **bez wyuczonego sygnału** same spadające kamienie powodują tylko obrażenia i stres, bez ucieczki;
+  - **lęk warunkowy:** na wyuczone drgania odjeżdża od ściany, zanim spadnie pierwszy kamień. Drgania łączą się z lawiną także
+    wtedy, gdy łazik zdążył uciec i tylko widział spadające kamienie, więc udana ucieczka nie wygasza lęku; wygaszają go
+    dopiero drgania, po których nic nie spada;
+  - **wzorcem są drgania,** a nie wygląd wąwozu: łazik nie zaczyna się bać ciasnych miejsc.
+- **Animacja:** przyciski *Rock avalanche* i *Tremor only* działają na łazika symulacji: kamera drży, a kamienie z
+  symulacji spadają ze ścian najbliższego wąwozu i zostają jako głazy. Pokaz *Rock avalanche in the ravine* zostaje: za
+  pierwszym razem głazy uderzają w łazika; za drugim łazik wycofuje się, gdy tylko zadrży grunt.
 - **Konflikt z S1:** schronieniem przed meteorytami jest tylko pole przy dużych głazach, a stroma ściana nie osłania.
-  Gdy jednak głazy leżą przy ścianie, schronienie wypada u jej podnóża, czyli w najgorszym miejscu w czasie lawiny.
-  Jeśli S4 trafi do symulacji, wybór schronienia musi brać pod uwagę oba zagrożenia: łazik, który boi się ciasnych
-  miejsc, nie powinien chować się przed deszczem w wąwozie.
+  Gdy jednak głazy leżą przy ścianie, schronienie wypada u jej podnóża, czyli w najgorszym miejscu w czasie lawiny. W
+  symulacji zagrożenie z gruntu ma pierwszeństwo: łazik, który poczuje drgania w schronieniu, odjeżdża od ściany. Sam
+  wybór schronienia nie omija podnóży ścian i 17 grudnia ustalono, że tak zostaje ([TODO](../TODO.md), pytanie 3).
+  Kamienie spadają tylko na dno wąwozu, więc konflikt dotyczy już tylko głazów na dnie wąwozu.
 
 ### S5. Utknięcie w sypkim piasku
 
@@ -226,7 +280,8 @@ znak, który wygasza lęk.
   śladach.
 - **Artykuły:** artykuł z 2025 wymienia śliskie podłoże na stromym zboczu jako typowy problem łazików kołowych.
 - **Symulacja:** częściowo. Na stromym zboczu (`SteepSlope`) łazik może się wywrócić, a na pochyłym piasku łatwiej
-  grzęźnie. Zsuwania się bokiem nie ma, a wzorcem jest sama barwa.
+  grzęźnie. Zsuwania się bokiem nie ma, a wzorcem jest sama barwa. Do testów scenariuszowych prawdopodobieństwo upadku
+  można ustawić na sztywno (`--steep-fall-probability`); domyślnie decyduje model trakcji.
 
 ### S8. Rozładowanie baterii w głębokim cieniu
 

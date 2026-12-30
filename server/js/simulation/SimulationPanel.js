@@ -35,7 +35,7 @@ export class SimulationPanel {
         <button type="button" data-action="step" aria-label="Advance one simulation step">Step</button>
         <button type="button" data-action="reset" aria-label="Reset simulation">Reset</button>
         <button type="button" data-action="view" aria-label="Show the whole terrain">View</button>
-        <label class="simulation-shelters" data-shelters hidden title="Cells that shelter a rover from meteors (safe ground next to large boulders)">
+        <label class="simulation-shelters" data-shelters hidden title="Cells that shelter a rover from meteors and lightning (safe ground next to large boulders)">
           <input type="checkbox" checked aria-label="Show shelters"> Shelters
         </label>
         <label class="simulation-speed">Speed
@@ -110,14 +110,34 @@ export class SimulationPanel {
     this.element.querySelector("[data-termination]").textContent =
       snapshot.termination_reason ?? "";
 
-    // Meteor showers are started from the hazard panel (HazardPanel.js).
+    // The hazards are started from the hazard panel (HazardPanel.js).
     const env = snapshot.environment ?? {};
     const sky = this.element.querySelector("[data-sky]");
-    sky.hidden = !env.enabled;
-    this.element.querySelector("[data-shelters]").hidden = !env.enabled;
-    if (env.enabled) {
-      sky.textContent = `sky ${env.phase} · showers ${env.showers ?? 0} · false alarms ${env.false_alarms ?? 0}`;
-      sky.dataset.phase = env.phase;
+    const on = Boolean(env.hazards_enabled ?? env.enabled);
+    sky.hidden = !on;
+    this.element.querySelector("[data-shelters]").hidden = !(env.sky_enabled ?? env.enabled);
+    if (on) {
+      const hazards = env.hazards ?? {};
+      const parts = [];
+      let falseAlarms = 0;
+      let phase = "idle";
+      for (const [label, state, count] of [
+        ["showers", env, env.showers],
+        ["storms", hazards.storm, hazards.storm?.events],
+        ["rockfalls", hazards.rockfall, hazards.rockfall?.events],
+        ["collapses", hazards.collapse, hazards.collapse?.events],
+      ]) {
+        if (!state?.enabled) {
+          continue;
+        }
+        parts.push(`${label} ${count ?? 0}`);
+        falseAlarms += Number(state.false_alarms ?? 0);
+        if (state.phase === "warning" || state.active || state.phase === "shower") {
+          phase = state.phase === "warning" ? "warning" : "shower";
+        }
+      }
+      sky.textContent = `hazards ${phase} · ${parts.join(" · ")} · false alarms ${falseAlarms}`;
+      sky.dataset.phase = phase;
     }
 
     this._renderRovers(snapshot.rovers ?? []);

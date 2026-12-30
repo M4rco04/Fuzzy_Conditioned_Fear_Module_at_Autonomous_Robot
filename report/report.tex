@@ -1,0 +1,995 @@
+\documentclass[10pt,a4paper,twocolumn]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[polish]{babel}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=1.5cm,columnsep=0.6cm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{algorithm}
+\usepackage[noend]{algpseudocode}
+\captionsetup{font=small,labelfont=bf,skip=3pt}
+\setlength{\parskip}{0pt}
+\setlength{\intextsep}{6pt plus 2pt minus 2pt}
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\dbltextfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\emergencystretch}{1.5em}
+\usepackage{titlesec}
+\titlespacing*{\section}{0pt}{6pt plus 2pt minus 1pt}{3pt}
+\titlespacing*{\subsection}{0pt}{4pt plus 2pt minus 1pt}{2pt}
+\titleformat*{\section}{\normalsize\bfseries}
+\titleformat*{\subsection}{\small\bfseries}
+\graphicspath{{figures/}}
+
+\floatname{algorithm}{Algorytm}
+\algrenewcommand\algorithmicif{\textbf{jeżeli}}
+\algrenewcommand\algorithmicthen{\textbf{to}}
+\algrenewcommand\algorithmicelse{\textbf{inaczej}}
+\algrenewcommand\algorithmicreturn{\textbf{koniec kroku}}
+
+\newcommand{\pholm}{p_{\mathrm{H}}}
+\newcommand{\pp}{~p.p.}
+
+\title{\vspace{-1.4cm}\large\textbf{Hybrydowy moduł sterowania autonomicznym łazikiem:
+reguły rozmyte\\dla zagrożeń znanych, lęk warunkowy dla zagrożeń nagłych}\\[2pt]
+\normalsize\textit{Fuzzy Conditioned Fear Module at Autonomous Robot}\vspace{-0.3cm}}
+\author{\normalsize\mbox{Marek Górny, Antoni Kubiak, Robert Filas, Wiktor Janecki, Karol Jachym, Bartosz Gdowski}}
+\date{\vspace{-0.4cm}\small Sprawozdanie z projektu \quad 4 stycznia 2027}
+
+\begin{document}
+\twocolumn[
+\begin{@twocolumnfalse}
+\maketitle
+\vspace{-0.5cm}
+\begin{abstract}
+\noindent Łazik planetarny napotyka dwa rodzaje zagrożeń: \emph{znane} (głazy, ostre
+skały, strome stoki, piasek, cień), które ekspert potrafi opisać przed misją,
+oraz \emph{nagłe} (deszcz meteorytów, burza z wyładowaniami, lawina kamieni,
+obryw krawędzi), których miejsca i chwili nie da się przewidzieć, a które
+zapowiadają jedynie sygnały ostrzegawcze. Proponujemy sterowanie hybrydowe:
+teren wyceniają reguły rozmyte, a na zagrożenia nagłe łazik reaguje
+lękiem warunkowym, który po jednym zdarzeniu kojarzy sygnał
+z niebezpieczeństwem, podnosi stres i uruchamia zaprogramowaną ucieczkę (pod
+skały albo od ścian), a wygasa po fałszywych alarmach. Bez wywołanego lęku
+warunkowego łazik nie ucieka. Moduł oceniono w symulacji robota Pioneer
+P3-AT na oknach rzeczywistych map Marsa (krater Jezero) i pustyni Atakama oraz
+na mapie z wąwozami, w ponad 50 tys. symulacji z testami parami i poprawką
+Holma. Bez zagrożeń nagłych łazik hybrydowy jest z konstrukcji tożsamy
+z rozmytym. Przy czterech zagrożeniach nagłych przeżywa eksplorację o 10,3\pp{}
+częściej niż łazik rozmyty (72,0 wobec 61,7\%) i o 42,8\pp{} częściej niż
+łazik z samym lękiem. W dwukrotnie dłuższych misjach przewaga przeżycia się
+utrzymuje ($+9{,}3$\pp), a hybryda odkrywa też istotnie więcej terenu
+($+3{,}6$\pp). Cały zysk
+pochodzi z lęku warunkowego, bo oba łaziki mają te same reguły terenu.
+W jeździe do celu hybryda częściej przeżywa 500 kroków, ale nie kończy trasy
+istotnie częściej: postoje w schronieniu wydłużają misję, a część ocalonych
+łazików ginie później w terenie.
+\end{abstract}
+\vspace{0.3cm}
+\end{@twocolumnfalse}
+]
+
+\section{Wprowadzenie}
+
+Łazik planetarny porusza się po terenie znanym częściowo, a łączność
+z Ziemią jest opóźniona i bywa zrywana, więc o swoim bezpieczeństwie musi
+decydować sam. Zagrożenia, które napotyka, są dwojakiego rodzaju.
+\emph{Zagrożenia znane} - głazy, ostre skały, strome stoki, luźny
+piasek, głęboki cień - można opisać je przed misją: wiadomo, że stok bardziej
+stromy niż granica trakcji wywraca robota, a piasek go zakopuje.
+\emph{Zagrożenia nagłe} - deszcz meteorytów, burza z wyładowaniami, lawina
+kamieni w wąwozie, obryw krawędzi urwiska - są rzadkie i krótkie, a ich
+miejsca i chwili nie da się wskazać z góry. Zapowiadają je tylko sygnały
+(zmiana barwy nieba, drżenie gruntu, przechył krawędzi), których znaczenie
+robot może poznać dopiero z doświadczenia.
+
+W pracach~\cite{b17,b25} zaproponowano jako podstawę modułu sterowania robota
+autonomicznego mechanizm \emph{lęku warunkowego}: gdy detektory wewnętrzne
+(bateria, uszkodzenia, poślizg) zgłaszają stan alarmowy, okoliczności
+zapisane w pamięci krótkotrwałej zostają w jednym akcie zapamiętane jako
+wzorzec zagrożenia, a podobieństwo bieżących okoliczności do wzorca wyzwala
+ucieczkę. Mechanizm ten,
+zastosowany do klas terenu, zwiększył przeżycie łazika w eksploracji z ok.~5
+do 49-57\%, ale przegrał z regułami eksperckimi (94-96\%): łazik z lękiem
+musi przeżyć wywrotkę, żeby nauczyć się bać stoku, a reguła wie to od początku.
+
+Stąd teza pracy: \textbf{zagrożenia znane powinna obsługiwać wiedza ekspercka
+zapisana w regułach rozmytych, a zagrożenia nagłe - lęk warunkowy wobec
+sygnałów ostrzegawczych, który uruchamia zaprogramowaną ucieczkę}. Łazik hybrydowy powinien
+eksplorować lepiej niż łazik sterowany samymi regułami i niż łazik sterowany
+samym lękiem. Podział odpowiada warstwowemu modelowi sterowania~\cite{b14}:
+odruchy należą do poziomu biologicznego, lęk i reakcje
+,,do'' i ,,od'' - do emocjonalnego, a reguły - do świadomego.
+
+Wkład pracy: (i) architektura hybrydowa wraz ze specyfikacją (równania,
+progi, kolejność reakcji) wystarczającą do ponownej implementacji
+(rozdz.~\ref{sec:arch}); (ii) środowisko testowe z rzeczywistymi mapami,
+fizyką robota Pioneer P3-AT~\cite{wang} i czterema zagrożeniami nagłymi
+z sygnałami i fałszywymi alarmami (rozdz.~\ref{sec:env}); (iii) ocena
+statystyczna, która mierzy zysk z lęku warunkowego przy tych samych regułach
+terenu i wskazuje, gdzie jest on mały i dlaczego
+(rozdz.~\ref{sec:wyniki}-\ref{sec:dyskusja}).
+
+\section{Podstawy teoretyczne}\label{sec:teoria}
+
+W ujęciu Pawłowa~\cite{pavlov} uderzenie meteorytu jest \emph{bodźcem
+bezwarunkowym}: powoduje obrażenia, a przez homeostat - stres. Zmiana barwy
+nieba, która poprzedza deszcz, staje się \emph{bodźcem warunkowym}, gdy łazik
+doświadczy jej następstwa, i odtąd sama budzi lęk i stres. W naszym modelu
+dopiero ten \emph{lęk warunkowy} uruchamia ucieczkę; samo zagrożenie, którego
+sygnału łazik nie zna, ucieczki nie wywołuje. Według teorii gatunkowo swoistych reakcji obronnych~\cite{bolles}
+zwierzę nie uczy się obrony od zera: ucieczka i szukanie kryjówki są wrodzone,
+a uczeniu podlega to, \emph{kiedy} je uruchomić. Dlatego ucieczkę do schronienia
+wbudowano jako odruch, a łazik uczy się wyłącznie sygnałów, które go
+wyzwalają. Forma obrony zależy od nasilenia zagrożenia (\emph{predatory
+imminence}~\cite{fl88}); u nas o jej wyborze decyduje siła lęku: słabe
+skojarzenie każe zwolnić, silne - uciekać do schronienia. Lęk powstaje po jednym zdarzeniu~\cite{f90},
+bo drugie mogłoby być ostatnim, a dalszy przebieg skojarzenia (umacnianie
+i wygaszanie po fałszywych alarmach) opisuje reguła
+Rescorli-Wagnera~\cite{rw72}. Szybka droga podkorowa~\cite{ledoux} uzasadnia,
+że reakcja na sygnał omija warstwę reguł i ma przed nią pierwszeństwo.
+W terminach teorii układów samodzielnych~\cite{mazur} bateria jest
+akumulatorem, ładowanie słoneczne - zasilaniem, a homeostat utrzymuje stan
+wewnętrzny w dopuszczalnych granicach, co odpowiada metabolizmowi
+informacyjnemu~\cite{kepinski}.
+
+\section{Środowisko symulacyjne}\label{sec:env}
+
+\begin{table*}[t]
+\centering\scriptsize
+\caption{Zagrożenia nagłe. Każde ma fazy: sygnał $\to$ niebezpieczeństwo
+$\to$ przerwa 30 kroków; fałszywy alarm to sam sygnał. $d$ - odległość
+w komórkach. W badaniu E4 sygnał z nieba trwa 5 kroków.}
+\label{tab:zagrozenia}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+& Deszcz meteorytów & Burza z wyładowaniami & Lawina kamieni & Obryw krawędzi \\
+\midrule
+Sygnał & niebo zmienia barwę z RGB (200,150,120) na (140,180,255); 3 kroki
+ & niebo ciemnieje i fioletowieje, RGB (120,40,140); 3 kroki
+ & drżenie gruntu odczuwalne do 2 komórek od strefy; 2 kroki
+ & przechył i pękanie krawędzi, do 1 komórki od strefy; 2 kroki \\
+Niebezpieczeństwo & 8 kroków, Poisson(2) uderzeń na krok w strefie o promieniu 8
+ & 8 kroków, średnio 1 wyładowanie na krok w strefie o promieniu 6
+ & 3 kroki; każda komórka strefy (promień 4, u stóp ścian wąwozu) trafiona z p.~0,2 na krok
+ & 1 krok; strefa o promieniu 1 na krawędzi odpada \\
+Wyzwalanie & 0,01 na krok bez zdarzenia & 0,005 na krok
+ & 0,02 na krok, gdy łazik stoi na dnie wąwozu & 0,05 na krok, gdy łazik stoi na krawędzi \\
+Obrażenia & trafienie w komórkę łazika: kadłub $-100$; w odległości $d\le3$: $-35/d^2$
+ & trafienie: kadłub $-35$, bateria $-15$; piorun w promieniu 1 trafia najbliższego łazika;
+   prąd gruntu do $d=2$: kadłub $-6/d^2$, bateria $-2/d^2$
+ & kamienie na komórce łazika: $-30$, obok: $-8$; z p.~0,2 kamień zostaje jako głaz
+ & upadek: kadłub $-30$, koła $-20$ i wywrotka (70\% podniesień); krawędź staje się stokiem \\
+W schronieniu & 20\% obrażeń & 20\% obrażeń; piorun nie jest przyciągany & brak ochrony & brak ochrony \\
+Reakcja łazika & do schronienia & do schronienia & od ścian (poza zasięg kamieni) & od krawędzi \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\begin{figure*}[t]
+\centering\small
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{@{}ccc@{}}
+\includegraphics[width=0.327\textwidth]{map_mars.png} &
+\includegraphics[width=0.327\textwidth]{map_atacama.png} &
+\includegraphics[width=0.327\textwidth]{map_gorges.png}
+\end{tabular}\\[3pt]
+\includegraphics[width=0.92\textwidth]{terrain_classes.png}
+\caption{Przykładowe okna trzech map użytych w badaniach (ziarno 2025, $50\times50$
+komórek; bok komórki: 50~m na Marsie i na mapie z wąwozami, 20~m na Atakamie).
+\emph{U góry}: widok 3D z aplikacji, od lewej Mars, Atakama i mapa z wąwozami.
+\emph{Na dole}: klasy terenu tych samych okien. Górny narożnik widoku 3D odpowiada
+punktowi $(0,\,0)$ na mapie klas, a prawy - punktowi $(50,\,0)$. Kolory klas na
+dole dobrano dla czytelności, więc różnią się od kolorów w widoku 3D.}
+\label{fig:mapy}
+\end{figure*}
+
+\subsection{Teren}
+Świat jest siatką heksagonalną $50\times50$ komórek; krok symulacji to
+przejazd do jednej z ośmiu sąsiednich komórek, obrót kamery albo postój.
+Okno siatki tworzy się według ziarna z dwóch map GeoPackage: jednostek
+geologicznych krateru Jezero na Marsie (komórka 50~m) i klasyfikacji terenu
+pustyni Atakama (20~m). Do map dodano formy, których mapy nie
+rozróżniają: kratery, wydmy, klify, pola głazów, głęboki cień i burze
+pyłowe. Przeciętne okno (Mars/Atakama) to regolit 59/55\%, piasek 13/31\%,
+wentyfakty 20/6\%, stok 4/3\% i głazy 4/5\%, a cień (2/3\%) i pył (9/9\%)
+nakładają się na te klasy. Trzecia mapa
+jest generowana: szum fraktalny z korytarzami bezpiecznego regolitu i siecią
+wąwozów (główny o szerokości 5 komórek, odgałęzienia po 3, ściany
+30-42$^\circ$, głębokość ok. 73~m, rampy na płaskowyż co ok. 14 komórek).
+Przykładowe okna trzech map pokazuje rys.~\ref{fig:mapy}, a wpływ klas terenu
+podaje tab.~\ref{tab:teren}.
+
+\begin{table}[!htb]
+\centering\scriptsize
+\caption{Klasy terenu: ryzyko $r$ (wejście reguł rozmytych), średni koszt
+przejazdu $\mu$ i jego odchylenie $\sigma$ (wycena trasy) oraz średni wpływ
+jednego wjazdu na łazika (pomiar walidacyjny modelu).}
+\label{tab:teren}
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabularx}{\columnwidth}{@{}lccc>{\raggedright\arraybackslash}X@{}}
+\toprule
+Klasa & $r$ & $\mu$ & $\sigma$ & Wpływ jednego wjazdu \\
+\midrule
+Regolit & 0 & 1,0 & 0,70 & bateria $-0{,}75$\%; tu łazik się ładuje \\
+Głazy & 1 & $\infty$ & - & nieprzejezdne, wykrywa je LIDAR \\
+Piasek & 0,15 & 2,0 & 0,71 & bateria $-3{,}9$\%, utrata prędkości 55\%, zakopanie w 21\% wjazdów \\
+Wentyfakty & 0,35 & 1,8 & 0,76 & koła $-6$, kadłub $-1$; niewidoczne dla LIDAR-u \\
+Stromy stok & 0,5 & 2,5 & 0,92 & wywrotka w 65\% wjazdów (kadłub $-40$, koła $-25$); łazik wstaje z p.~0,7 \\
+Cień & 0,2 & 2,0 & 0,38 & bateria $-(4+0{,}75\,t)$\%, $t$ - czas w cieniu; wychłodzenie kadłuba \\
+Pył & 0,15 & 1,8 & 0,66 & bateria $-1{,}7$\%, ścieranie kół i kadłuba; ładowanie z 21\% mocy \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Łazik}
+Modelem jest czterokołowy robot Pioneer P3-AT ze sterowaniem burtowym,
+zmierzony w~\cite{wang}. Z tego modelu wzięto poślizg z prawa
+naprężenie-przemieszczenie $\tau = p\,\mu\,(1-e^{-j/K})$, energię przejazdu,
+koszt skrętu (współczynnik chwilowych środków obrotu $\chi = 1{,}4728$)
+i granicę trakcji $\sin\alpha + f_r\cos\alpha = \mu$, czyli
+$\alpha\approx19{,}7^\circ$. Piasek i pył skalibrowano danymi łazików
+Curiosity i Opportunity. Kamera RGB (pole widzenia $120^\circ$, zasięg
+3 komórki, szum $\mathcal{N}(0,\sigma^2)$ na kanał, $\sigma=5$) widzi klasy
+terenu jako sygnatury barwne, a LIDAR (2 komórki) - tylko głazy. Detektory
+wewnętrzne mierzą baterię $B$, stan kadłuba $C^h$ i kół $C^k$ (skala 0-100)
+oraz poślizg $s$; łazik ginie, gdy $B$, $C^h$ lub $C^k$ spadnie do zera.
+Poniżej 40\% baterii łazik jedzie na regolit i ładuje się (5\% na krok do
+90\%). Przed wjazdem na komórkę, której jeszcze nie widział, obraca ku niej
+kamerę.
+
+\begin{figure*}[t]
+\centering\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}cc@{}}
+\includegraphics[width=0.485\textwidth]{hazard_meteor_shower.png} &
+\includegraphics[width=0.485\textwidth]{hazard_storm.png} \\
+(a) Deszcz meteorytów & (b) Burza z wyładowaniami \\[3pt]
+\includegraphics[width=0.485\textwidth]{hazard_rock_avalanche.png} &
+\includegraphics[width=0.485\textwidth]{hazard_edge_collapse.png} \\
+(c) Lawina kamieni & (d) Obryw krawędzi
+\end{tabular}
+\caption{Cztery zagrożenia nagłe w aplikacji (łazik hybrydowy, zdarzenia wywołane
+ręcznie): (a) i (b) na mapie Marsa, (c) i (d) na mapie z wąwozami.
+(a) Meteoryty w locie i miejsca uderzeń; czerwona komórka - trafienie, jaśniejsze
+pierścienie wokół niej - zasięg odłamków (3 komórki). (b) Piorun uderza w teren,
+niebo jest fioletowe, a w powietrzu unosi się pył. (c) Kamienie spadają po ścianie
+wąwozu; łazik stoi na płaskowyżu, poza ich zasięgiem. (d) Krawędź wąwozu odpada pod
+łazikiem. Niebieskie sześciokąty oznaczają schronienia, czyli komórki regolitu przy
+dużych głazach. Model 3D łazika jest poglądowy.}
+\label{fig:zagrozenia}
+\end{figure*}
+
+\subsection{Zagrożenia nagłe}
+Parametry czterech zagrożeń podaje tab.~\ref{tab:zagrozenia}, a ich wygląd
+w aplikacji pokazuje rys.~\ref{fig:zagrozenia}. Lawina startuje
+tylko wtedy, gdy łazik stoi na dnie wąwozu; obryw - gdy stoi na
+krawędzi urwiska. \emph{Schronieniem} jest komórka regolitu sąsiadująca
+z dużymi głazami: chroni przed 80\% obrażeń od meteorytów i piorunów, ale nie
+przed lawiną ani obrywem. Okno zawiera średnio 193 (Mars), 117
+(Atakama) i 184 (wąwozy) schronienia na ok. 2400 komórek przejezdnych.
+
+\subsection{Program}\label{sec:program}
+Symulację napisano w Pythonie, a jej przebieg pokazuje aplikacja działająca
+w przeglądarce (rys.~\ref{fig:program}). Aplikacja niczego nie rozstrzyga sama:
+każdy krok liczy serwer tym samym modelem, którego użyto w badaniach,
+a przeglądarka rysuje jego stan w 3D (biblioteka Three.js). Użytkownik może
+odtwarzać misję, wykonywać ją krok po kroku, śledzić stan łazika oraz wywołać
+wokół niego każde z czterech zagrożeń nagłych albo sam sygnał, czyli fałszywy
+alarm. Panel zagrożeń pokazuje wtedy, co łazik wyczuwa, jak silny jest jego lęk
+i jak reaguje. Wyniki z rozdz.~\ref{sec:wyniki} uzyskano bez aplikacji, w seriach
+symulacji uruchamianych z wiersza poleceń.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{program_view.png}
+\caption{Okno programu w 14. kroku misji łazika hybrydowego na mapie Marsa. W środku
+łazik i przebyta przez niego trasa (cienka linia), wokół teren: regolit, jasne łaty
+piasku, różowe strome stoki, głazy, obłoki pyłu i brązowe wentyfakty; niebieskie
+sześciokąty - schronienia. \emph{Po prawej u dołu} panel misji: numer kroku, wariant
+sterowania, przyciski (odtwarzanie, jeden krok, reset, widok całej mapy), przełącznik
+schronień i prędkość, a niżej stan łazika R0: bateria (BAT), stres (STR), koła (WHEEL)
+i kadłub (HULL); w stopce odkryty teren i liczba zagrożeń. \emph{Po lewej u dołu}
+zwinięty panel zagrożeń i lęku warunkowego. Dymek opisuje klasę terenu pod kursorem.}
+\label{fig:program}
+\end{figure*}
+
+\section{Architektura i algorytm}\label{sec:arch}
+
+Łazik hybrydowy ma trzy warstwy. \textbf{Warstwa reguł} (poziom świadomy)
+wycenia każdą znaną komórkę regułami rozmytymi i planuje trasę.
+\textbf{Moduł lęku} (poziom biologiczny i emocjonalny) obejmuje homeostat,
+pamięć sygnałów warunkowych i odruch ucieczki, który lęk warunkowy uruchamia. \textbf{Arbiter} nadaje
+reakcji na zagrożenie nagłe pierwszeństwo przed ładowaniem, wycofaniem
+i misją. Łazik z lękiem (wariant porównawczy) ma ten sam moduł lęku, ale
+teren wycenia wyuczonym lękiem zamiast reguł. Krok łazika hybrydowego podaje
+alg.~\ref{alg:krok}.
+
+\begin{algorithm}[!htb]
+\caption{Jeden krok łazika hybrydowego.}
+\label{alg:krok}
+\small
+\begin{algorithmic}[1]
+\State odczytaj niebo $q_t$; $z_t \gets [\lVert q_t-\bar q\rVert > m]$; jeżeli $\neg z_t$, dołącz $q_t$ do średniej $\bar q$
+\State odczytaj sygnały gruntu i sprawdź, czy niebezpieczeństwo jest w zasięgu
+\If{łazik spada z krawędzią, leży na boku lub jest zakopany}
+  \State krok awaryjny; \Return
+\EndIf
+\State $c(x)\gets 30\,\kappa(x)$ dla znanych komórek $x$ (tab.~\ref{tab:fuzzy})
+\If{$V_{\text{grunt}}\ge0{,}5$} \Comment{lęk trwa do końca zagrożenia}
+  \State odjedź od ścian po komórkach z $c<15$ \Comment{rozdz.~\ref{sec:nawigacja}}
+\ElsIf{$V_{\text{niebo}}\ge0{,}5$}
+  \State jedź do schronienia ($\le6$ ruchów, $c<15$); gdy brak - dalej misja
+\ElsIf{widać znak i $V_{\text{niebo}}\ge0{,}25$}
+  \State co drugi krok czekaj; nie wjeżdżaj na komórki nieznane
+\ElsIf{$B<40\%$}
+  \State jedź na regolit i ładuj
+\ElsIf{$\rho(\text{komórka}) \ge 0{,}5$}
+  \State cofnij się na odwiedzoną komórkę o mniejszym $c$
+\Else
+  \State krok misji: LSS-LRTA* albo najbliższa nieodkryta komórka
+\EndIf
+\State wykonaj ruch; zastosuj skutki terenu i zagrożeń
+\State homeostat: $S^{\mathrm{inst}}_t$, $S_t$, alarm (równ.~\ref{eq:homeostat})
+\If{alarm z trafienia zagrożeniem i sygnał w pamięci krótkotrwałej}
+  \State $V\gets\min(1,V+I)$ \Comment{zapis jednorazowy}
+\EndIf
+\State zamknij próby: sparowana $V\gets V+\eta(1-V)$, niesparowana $V\gets(1-\beta)V$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Homeostat i alarmy}
+Po każdym kroku homeostat liczy stres chwilowy z detektorów wewnętrznych:
+\begin{equation}\label{eq:homeostat}
+\begin{split}
+S^{\mathrm{inst}}_t ={}& 5\,\Delta B_t + 15\,s_t + 4\,\Delta C^{h}_t + 4\,\Delta C^{k}_t\\
+&+ 3\max(0,\alpha_t-20^\circ) + 40\,V_t ,
+\end{split}
+\end{equation}
+gdzie $\Delta B_t$, $\Delta C^h_t$, $\Delta C^k_t$ to spadek baterii [\%]
+i uszkodzenia kadłuba i kół w tym kroku, $s_t = 1-v_t/v^{*}_t$ - poślizg,
+$\alpha_t$ - nachylenie komórki ($20^\circ$ to granica trakcji P3-AT),
+a $V_t$ - wywołany teraz lęk warunkowy, czyli siła skojarzenia sygnału,
+który łazik odczuwa albo po którym trwa jeszcze zagrożenie (rozdz.~\ref{sec:warunkowanie}).
+Stres wygładzony $S_t = 0{,}7\,S_{t-1} + 0{,}3\,S^{\mathrm{inst}}_t$ służy
+regułom rozmytym. Alarm wywołuje jedno z trzech zdarzeń: (a) \emph{ostre}
+$S^{\mathrm{inst}}_t - 40V_t \ge S_{\mathrm{crit}} = 55$; (b) poślizg
+$s\ge0{,}8$ przez 3 kolejne kroki; (c) \emph{przewlekłe}: każdy krok bez
+alarmu dodaje do sumy bieżącego terenu $\max(0, S^{\mathrm{loss}}_t-15)$,
+gdzie $S^{\mathrm{loss}}$ to $S^{\mathrm{inst}}$ bez składnika nachylenia
+i sygnału, a alarm następuje, gdy suma osiągnie 60. Składnik $40V_t$
+pozwala łazikowi ,,odczuć'' wyuczony sygnał, ale nigdy sam nie wywołuje
+alarmu. Intensywność zapisu to $I=\min(1,\max(0{,}5,\,S^{\mathrm{inst}}/110))$
+po alarmie ostrym lub poślizgowym i $I=0{,}35$ po przewlekłym.
+
+\textbf{Zasada przyległości.} Alarm wywołany trafieniem zagrożenia nagłego
+(meteoryt, piorun, kamienie, upadek z krawędzią) nie mówi nic o gruncie pod
+łazikiem - zwykle jest to bezpieczny regolit - więc nie jest zapisywany na
+terenie, tylko na sygnale tego zagrożenia. Wypadek terenowy, który zdarzył się
+pod znakiem z nieba, zapisuje się na terenie, nie na znaku.
+
+\subsection{Lęk warunkowy wobec sygnałów}\label{sec:warunkowanie}
+\textbf{Wykrywanie sygnału.} Tło nieba $\bar q$ to średnia odczytów, które
+nie odbiegają od niego bardziej niż $m=24+3\sigma\sqrt{3}\approx50$ (tolerancja
+rozpoznania plus trzy odchylenia szumu w przestrzeni RGB); na starcie
+kalibruje się je z kilku odczytów. Odczyt dalszy niż $m$ od tła to
+\emph{zmiana nieba} i trafia do pamięci krótkotrwałej (5 ostatnich kroków).
+Sygnały gruntu (drżenie, przechył) są binarne: odczuwa się je lub nie.
+
+\textbf{Pamięć sygnałów.} Każdy sygnał ma rekord z kluczem RGB (dla nieba),
+siłą skojarzenia $V\in[0;\,1]$ i chwilą ostatniego zapisu. Odczyt dopasowuje
+się do najbliższego klucza w odległości euklidesowej $\le m$; klucz przesuwa
+się do średniej kolejnych odczytów, więc szum nie rozbija jednego znaku na
+wiele rekordów, a znak deszczu i burzy są osobnymi sygnałami. Skojarzenie
+słabnie z czasem: $V(a)=V_0\,e^{-0{,}001a}$ ($a$ - kroki od zapisu, czas
+połowicznego zaniku ok. 690 kroków).
+
+\textbf{Próby.} Pierwszy odczyt zmienionego nieba otwiera \emph{próbę}
+(jedną na zdarzenie). Próba jest \emph{sparowana}, jeżeli zanim się zamknie,
+niebezpieczeństwo tego zdarzenia dosięgnie łazika (meteoryty w strefie
+powiększonej o zasięg odłamków, pioruny w strefie powiększonej o zasięg
+prądu gruntu); zamyka się, gdy niebezpieczeństwo przestaje być w zasięgu.
+Próba jest \emph{niesparowana}, gdy znak zniknął, od jego pojawienia się
+minęło co najmniej $w+1$ kroków ($w$ - czas ostrzeżenia), a zdarzenie
+(jeśli było) od kroku jest zakończone i łazika nie dosięgło. Aktualizacja
+według Rescorli-Wagnera:
+\begin{equation}\label{eq:rw}
+V \leftarrow
+\begin{cases}
+V + \eta\,(1 - V), & \text{próba sparowana},\ \eta = 0{,}75,\\
+(1-\beta)\,V, & \text{próba niesparowana},\ \beta = 0{,}2 .
+\end{cases}
+\end{equation}
+Jedna para daje więc $V=0{,}75$, czyli więcej niż próg reakcji (uczenie
+jednorazowe), dwie - 0,94, a dwa fałszywe alarmy obniżają 0,75 do 0,48.
+Jeżeli w trakcie próby trafienie wywoła alarm, sygnał zapisuje się w jednym
+akcie: $V\leftarrow\min(1, V+I)$ (gdy $V<0{,}8$), a próba liczy się jako
+sparowana i nie może zostać wygaszona. Sygnały gruntu uczą się tak samo;
+drżenie łączy się z lawiną, przechył z obrywem.
+
+\textbf{Reakcja.} Wyuczony sygnał budzi lęk o sile $V$, który podnosi stres
+o $40V$. Lęk $V\ge\theta_r=0{,}5$ uruchamia zaprogramowaną ucieczkę: do
+schronienia (niebo) lub od ścian (grunt); $0{,}25\le V<0{,}5$ każe co drugi
+krok czekać i nie wjeżdżać na teren nieznany (,,niepokój''). Znak na niebie
+gaśnie, gdy zaczynają spadać meteoryty, ale wywołany lęk - a z nim ucieczka -
+trwa do końca zagrożenia, więc łazik nie opuszcza schronienia w trakcie
+deszczu. Samo zagrożenie w zasięgu nie uruchamia ucieczki: powoduje obrażenia
+i stres. Jeżeli jednak trafienie wywoła alarm, który zapisze sygnał
+z $V\ge0{,}5$, łazik ucieka jeszcze w trakcie tego samego zdarzenia. Bez
+warunkowania ucieczki nie ma nigdy.
+
+\subsection{Reguły rozmyte}
+Ostrożność $\kappa(x)\in[0;\,1]$ wobec komórki $x$ wyznacza system Sugeno
+zerowego rzędu~\cite{sugeno} z dziewięcioma regułami (tab.~\ref{tab:fuzzy}):
+$\kappa=\sum_i \mu_i z_i/\sum_i \mu_i$, gdzie $\mu_i$ to stopień spełnienia
+reguły (koniunkcja = minimum), a $z_i$ - jej wyjście. Wejściami są cechy
+komórki (ryzyko klasy $r$, nachylenie $\alpha$, koszt energii $e=\mu$
+z~tab.~\ref{tab:teren}) i stan łazika (stan $k=\min(C^h,C^k)$, bateria $B$,
+spadek baterii w ostatnim kroku $\delta$, stres $S_t$). Koszt dodatkowy
+komórki to $c(x)=30\,\kappa(x)$. Stopień wycofania z bieżącej komórki
+\begin{equation}\label{eq:retreat}
+\rho = \max\!\big(\nearrow_{0{,}4}^{0{,}7}(\kappa),\,
+\min(\nearrow_{0{,}1}^{0{,}3}(\kappa),\, \nearrow_{25}^{50}(S_t))\big)
+\end{equation}
+(oznaczenia jak w tab.~\ref{tab:fuzzy}); przy $\rho\ge0{,}5$ łazik cofa się
+na odwiedzoną komórkę o mniejszym koszcie.
+Reguły nie mówią nic o zagrożeniach nagłych ani ich sygnałach: łazik rozmyty
+widzi tylko ich skutki w stanie kadłuba, baterii i stresu.
+
+\begin{table}[!htb]
+\centering\scriptsize
+\caption{Reguły rozmyte (Sugeno zerowego rzędu) i funkcje przynależności;
+$\searrow_a^b$ - maleje od 1 w $a$ do 0 w $b$, $\nearrow_a^b$ - rośnie od 0 w $a$
+do 1 w $b$, $\Lambda_{a;b;c}$ - trójkąt o wierzchołku w $b$.}
+\label{tab:fuzzy}
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{@{}l>{\raggedright\arraybackslash}Xr@{}}
+\toprule
+& Przesłanka & $z_i$ \\
+\midrule
+R1 & $r$ niskie $\wedge$ $\alpha$ łagodne & 0 \\
+R2 & $r$ średnie & 0,35 \\
+R3 & $r$ wysokie & 1 \\
+R4 & $\alpha$ strome & 1 \\
+R5 & $r$ średnie $\wedge$ stan $k$ zły & 1 \\
+R6 & $r$ niskie $\wedge$ stan $k$ zły & 0,15 \\
+R7 & $r$ średnie $\wedge$ stres $S$ alarmowy & 0,8 \\
+R8 & energia $e$ kosztowna $\wedge$ bateria $B$ niska & 0,8 \\
+R9 & energia $e$ kosztowna $\wedge$ spadek $\delta$ duży & 1 \\
+\midrule
+\multicolumn{3}{@{}l@{}}{ryzyko $r$: niskie $\searrow_{0{,}05}^{0{,}20}$, średnie $\Lambda_{0{,}10;\,0{,}25;\,0{,}40}$, wysokie $\nearrow_{0{,}30}^{0{,}50}$} \\
+\multicolumn{3}{@{}l@{}}{nachylenie $\alpha$: łagodne $\searrow_{15^\circ}^{25^\circ}$, strome $\nearrow_{24^\circ}^{32^\circ}$;\quad energia $e$: kosztowna $\nearrow_{1{,}2}^{2{,}0}$} \\
+\multicolumn{3}{@{}l@{}}{stan $k$: zły $\searrow_{30}^{60}$;\quad bateria $B$: niska $\searrow_{30}^{55}$;\quad spadek $\delta$: duży $\nearrow_{3}^{7}$ [\%]} \\
+\multicolumn{3}{@{}l@{}}{stres $S$: alarmowy $\nearrow_{25}^{50}$} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Koszt trasy, nawigacja i schronienie}\label{sec:nawigacja}
+Koszt wjazdu na znaną komórkę $x$ klasy o średnim koszcie $\mu$
+i odchyleniu $\sigma$ wynosi
+\begin{equation}\label{eq:cost}
+k(x) = \frac{\mu + \lambda\,\sigma}{1+\lambda\,\sigma_{\mathrm{reg}}} + c(x),
+\qquad \lambda = 0{,}5 ,
+\end{equation}
+gdzie $\sigma_{\mathrm{reg}}=0{,}70$ normuje koszt regolitu do 1. Komórka
+nieznana kosztuje 1 (założenie wolnej przestrzeni), a głazów i przeszkód
+LIDAR-u nie wolno wjechać. \textbf{Jazda do celu} (3 punkty trasy) używa
+LSS-LRTA*~\cite{lrta,korf}: w każdym kroku A* rozwija do 100 komórek wokół
+łazika z $f=g+h$ ($h$ - początkowo odległość heksagonalna do celu), algorytm
+Dijkstry od granicy rozwiniętego obszaru podnosi $h$ rozwiniętych komórek
+do najtańszego kosztu wyjścia przez granicę, a łazik robi pierwszy ruch ku
+komórce granicznej o najmniejszym $f$. \textbf{Eksploracja} wybiera najbliższą
+osiągalną komórkę nieodkrytą (Dijkstra po znanych komórkach z kosztem $k$),
+z karą $1\cdot\max(0, d_{\mathrm{dom}}-d_{\min}-4)$ za cele leżące dalej od
+startu niż najbliższy nieodkryty brzeg plus 4 komórki. Trasa nie może mieć
+sumy kosztów dodatkowych większej niż 30, czyli może przejść przez co
+najwyżej jedną komórkę w pełni ,,zakazaną''; gdy takiej trasy nie ma,
+eksploracja się kończy. Misja eksploracji kończy się także po odkryciu 80\%
+mapy. \textbf{Schronienie} wybiera przeszukiwanie wszerz po znanych komórkach
+do najbliższego znanego schronienia w promieniu 6 ruchów, z pominięciem
+komórek, z których łazik by się wycofał ($c\ge15$); gdy w zasięgu nie ma
+schronienia, łazik kontynuuje misję, bo stanie na otwartym terenie przed
+meteorytami nie chroni, a dalsza jazda odsłania nowy teren, na którym może
+pojawić się schronienie. \textbf{Odjazd od ścian} szuka tak samo najbliższej
+znanej komórki bez znanej stromej ściany w promieniu 2 komórek (kamienie,
+drżenie) lub 1 komórki (obryw, przechył).
+
+\subsection{Warianty}
+\textbf{Zwykły}: LRTA*/eksploracja z samym kosztem terenu.
+\textbf{Z lękiem}: zwykły z pamięcią lęku terenowego i lękiem warunkowym
+wobec sygnałów. \textbf{Rój}: trzy łaziki z lękiem dzielące mapę, lęki
+i skojarzenia przez radio (zasięg 20 komórek, waga odebranego lęku 0,8).
+\textbf{Rozmyty}: zwykły z regułami rozmytymi, bez modułu lęku - na
+zagrożenia nagłe nie reaguje. \textbf{Hybrydowy}: rozmyty z lękiem warunkowym
+wobec sygnałów; różnica między nim a rozmytym jest więc
+miarą lęku warunkowego. Bez zagrożeń nagłych łazik
+hybrydowy jeździ krok w krok tak jak rozmyty. Wszystkie parametry zebrano
+w tab.~\ref{tab:parametry}.
+
+\begin{table}[!htb]
+\centering\scriptsize
+\caption{Parametry modułu - wartości domyślne, użyte we wszystkich badaniach.}
+\label{tab:parametry}
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{@{}l>{\raggedright\arraybackslash}X@{}}
+\toprule
+Element & Wartości \\
+\midrule
+Homeostat & wagi 5 / 15 / 4 / 4 / 3 (bateria, poślizg, kadłub, koła, nachylenie); $\alpha_0=20^\circ$; wygładzanie 0,7; $S_{\mathrm{crit}}=55$ \\
+Alarmy & ostry $S^{\mathrm{inst}}\ge55$; poślizg $\ge0{,}8$ przez 3 kroki; przewlekły: nadwyżka ponad 15, suma 60 \\
+Zapis & $I=\min(1,\max(0{,}5,S^{\mathrm{inst}}/110))$, przewlekły 0,35; ponowny zapis, gdy $I<0{,}8$; pamięć krótkotrwała 5 kroków \\
+Sygnały & margines $m\approx50$; $\eta=0{,}75$, asymptota 1; $\beta=0{,}2$; zanik 0,001 na krok; okno parowania $w+1$; progi 0,5 (reakcja) i 0,25 (niepokój); stres $40V$ \\
+Lęk terenowy & tolerancja RGB 24; zanik 0,005; $p=0{,}8$; waga 30; wycofanie od 0,5; kontekst $0{,}5\,I\,e^{-n/3}$, pomijany poniżej 0,15 \\
+Reguły rozmyte & waga 30; wycofanie przy $\rho\ge0{,}5$ \\
+Nawigacja & $\lambda=0{,}5$ (z lękiem $+1{,}5\min(1,S/55)$); LSS-LRTA* 100 komórek; 3 punkty trasy; limit awersji trasy 30; kara za oddalenie 1 (luz 4); cel pokrycia 80\% \\
+Schronienie & do 6 ruchów po komórkach z $c<15$; ochrona 80\% \\
+Rój & 3 łaziki; radio 20 komórek; waga odebranego lęku 0,8 \\
+Łazik & ładowanie poniżej 40\% do 90\%, 5\% na krok; kamera $120^\circ$, 3 komórki, $\sigma=5$; LIDAR 2 komórki \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Metodyka}\label{sec:metodyka}
+
+Przeprowadzono cztery eksperymenty. \textbf{E1}: bez zagrożeń nagłych,
+500 okien na mapę (ziarna 0-499), pięć wariantów, eksploracja (do 500 kroków)
+i jazda do celu (3 punkty, do 500 kroków). \textbf{E2}: 100 okien nieużywanych
+przy strojeniu (ziarna 1000-1099), ablacje i odporność. \textbf{E3}
+(warunkowanie): 200 okien na mapę, eksploracja; deszcze (2 meteoryty na krok,
+ostrzeżenie 3 kroki, strefa wokół łazika) w krokach 30, 80, 130 i 180, sam
+znak w krokach 230-430 co 50 kroków, ostatni deszcz w kroku 480.
+\textbf{E4} (test tezy): wszystkie cztery zagrożenia
+wyzwalane losowo z domyślnymi częstościami, centrowane na łaziku (deszcz
+i burza wokół niego, lawina na najbliższe stopy ścian, obryw pod nim), więc
+każde zdarzenie jest próbą, z której łazik może się uczyć; ostrzeżenie
+z nieba 5 kroków; 5 wariantów $\times$ 3 tereny $\times$ 2 misje $\times$
+200 okien (ziarna 1000-1199) = 6000 symulacji. E4 powtórzono z limitem
+1000 kroków.
+
+Miary: \emph{przeżycie} (łazik sprawny na końcu misji; w roju odsetek
+łazików), \emph{odkryty teren} (\% komórek mapy, które widziała kamera),
+\emph{ukończona trasa} (wszystkie 3 punkty), kroki pod deszczem na otwartym
+terenie i kroki w schronieniu na fałszywy alarm. Warianty startują w tych
+samych oknach i z tymi samymi ziarnami (osobnymi dla
+terenu, kamery i każdego zagrożenia), więc porównania są parami: test
+McNemara dla wyników binarnych i test Wilcoxona dla ciągłych,
+z poprawką Holma~\cite{holm} w obrębie rodziny porównań ($\pholm$; w E4
+rodzina 20 testów zbiorczych i osobno 60 testów na poszczególnych
+terenach); przedziały ufności 95\% dla proporcji - metodą Wilsona.
+Symulacji było ponad 50 tys.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{conditioning_mars.png}
+\caption{Nabywanie i wygaszanie lęku warunkowego przed deszczem meteorytów (E3, Mars,
+200 okien na wariant). \emph{Po lewej}: średnia siła skojarzenia $V$ znaku na
+niebie z deszczem u sprawnych łazików; szare pasy - deszcze, linie kropkowane -
+fałszywe alarmy (sam znak). \emph{Po prawej}: średnia liczba kroków na otwartym
+terenie w zasięgu deszczu, na jeden deszcz po nauczeniu znaku (deszcze 2-4).
+Pasy i wąsy - 95\% przedział ufności. Warianty: Plain - zwykły, Fuzzy rules -
+rozmyty, Anxiety - z lękiem, Swarm - rój, Hybrid - hybrydowy; (no)
+conditioning - z warunkowaniem (bez warunkowania); $\times1$, $\times3$ -
+liczba łazików.}
+\label{fig:warunkowanie}
+\end{figure*}
+
+\section{Wyniki}\label{sec:wyniki}
+
+\subsection{Bez zagrożeń nagłych (E1, E2)}\label{sec:e1}
+Bez zagrożeń nagłych łazik hybrydowy jest z konstrukcji tożsamy z rozmytym:
+jego moduł lęku nie ma na co reagować, a teren wycenia tymi samymi regułami.
+Wyniki obu wariantów są identyczne co do symulacji (tab.~\ref{tab:e1}), więc
+w tym eksperymencie różnica między nimi nie może się pojawić.
+
+\begin{table}[!htb]
+\centering\scriptsize
+\caption{E1 (bez zagrożeń nagłych, 500 okien na mapę): P - przeżycie
+eksploracji, O - odkryty teren, T - ukończona trasa do celu [\%].
+Rój odkrywa teren trzema łazikami.}
+\label{tab:e1}
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{@{}lrrrrrrrrr@{}}
+\toprule
+& \multicolumn{3}{c}{Mars} & \multicolumn{3}{c}{Atakama} & \multicolumn{3}{c}{Wąwozy} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(l){8-10}
+Wariant & P & O & T & P & O & T & P & O & T \\
+\midrule
+Zwykły & 3,6 & 24,4 & 52,4 & 2,4 & 26,1 & 57,6 & 0,0 & 12,4 & 13,0 \\
+Z lękiem & 47,4 & 40,2 & 70,4 & 52,4 & 36,3 & 52,8 & 62,8 & 15,6 & 11,0 \\
+Rój & 68,5 & \textbf{63,3} & 77,9 & 75,1 & \textbf{54,5} & 62,8 & 74,7 & 30,5 & 8,7 \\
+Rozmyty = hybr. & \textbf{94,0} & 53,3 & \textbf{82,0} & \textbf{94,4} & 50,3 & \textbf{76,6} & \textbf{95,2} & \textbf{37,8} & \textbf{36,8} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Eksperyment pokazuje, dlaczego teren należy powierzyć regułom.
+Łazik rozmyty przeżywa eksplorację w 94-95\% okien, łazik z lękiem
+w 47-63\%, zwykły w 0-4\%. Wyuczony lęk przed terenem ma dwie wady. Po
+pierwsze, łazik uczy się na własnej szkodzie: żeby bać się stoku, musi się na
+nim wywrócić, a 30\% wywrotek kończy misję. Po drugie, lęk uogólnia się po
+barwie: na mapie generowanej, gdzie bezpieczny regolit bywa stromy, 337
+z 500 łazików z lękiem i 1074 z 1500 łazików roju nauczyło się bać
+bezpiecznego gruntu - stan podobny do ataku paniki opisanego w~\cite{b25};
+na mapach rzeczywistych dotyczy to co najwyżej 3\% łazików. Rój odkrywa najwięcej
+terenu na mapach rzeczywistych, bo trzy łaziki dzielą mapę, ale pojedynczy
+łazik rozmyty odkrywa więcej niż pojedynczy łazik z lękiem (53 wobec 40\% na
+Marsie). E2 potwierdziło te wyniki (przeżycie eksploracji: rozmyty 94-97\%,
+z lękiem 41-59\%, zwykły 0-4\%), a ablacje wskazały dwa elementy niezbędne
+dla lęku: homeostat liczony z bieżących uszkodzeń (wersja
+ze specyfikacji, oparta na zużyciu i progu 75 stresu wygładzonego, obniża
+przeżycie o 35-53\pp) i wyzwalanie alarmu stresem chwilowym (wygładzonym:
+$-33$ do $-52$\pp).
+
+\subsection{Nabywanie i wygaszanie lęku warunkowego (E3)}
+Rys.~\ref{fig:warunkowanie} (po lewej) pokazuje siłę skojarzenia znaku nieba na Marsie.
+Pierwszy deszcz (krok 30) podnosi średnie $V$ łazika hybrydowego z 0 do 0,76 -
+powyżej progu reakcji - więc już przy drugim łazik rusza do schronienia na
+sam znak; kolejne deszcze umacniają skojarzenie do 0,91-0,94. Pięć znaków bez
+deszczu je wygasza (0,75, 0,61, 0,51, 0,44, 0,39): po trzecim fałszywym
+alarmie średnie $V$ schodzi do progu 0,5, a potem poniżej, i znak już tylko
+spowalnia przeciętnego łazika. Deszcz w kroku 480 przywraca skojarzenie w jednej
+próbie (0,65). Fałszywy alarm kosztuje łazika hybrydowego średnio 1,6 / 1,2 /
+1,5 kroku w schronieniu (Mars / Atakama / wąwozy).
+\begin{table}[!htb]
+\centering\scriptsize
+\caption{E3 (warunkowanie, 200 okien na mapę): P - przeżycie [\%],
+E - kroki na otwartym terenie w zasięgu deszczu, średnio na deszcze
+2-4 (po nauczeniu znaku).}
+\label{tab:e3}
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+& \multicolumn{3}{c}{P [\%]} & \multicolumn{3}{c}{E [kroki]} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-7}
+Wariant & Mars & Atak. & Wąw. & Mars & Atak. & Wąw. \\
+\midrule
+Zwykły & 0,0 & 0,5 & 0,0 & 6,94 & 7,41 & 6,63 \\
+Rozmyty & 49,5 & 40,0 & 61,5 & 6,70 & 7,14 & 6,59 \\
+Z lękiem, bez warunkowania & 7,5 & 9,0 & 34,5 & 6,59 & 7,21 & 6,86 \\
+Z lękiem + warunkowanie & 17,0 & 15,5 & 41,5 & 1,63 & 3,36 & 2,99 \\
+Rój + warunkowanie & 45,8 & 38,8 & 67,0 & 1,72 & \textbf{2,72} & \textbf{2,03} \\
+Hybrydowy & \textbf{70,5} & \textbf{54,5} & \textbf{77,0} & \textbf{1,42} & 2,80 & 2,47 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+W tym protokole łazik hybrydowy przeżywa najczęściej (tab.~\ref{tab:e3}):
+o 21, 14,5 i 15,5\pp{} częściej niż rozmyty ($\pholm\le0{,}0022$). Po
+nauczeniu się znaku spędza pod deszczem na otwartym terenie 1,4-2,8 kroku na
+deszcz, a łazik rozmyty 6,6-7,1 ($\pholm<10^{-18}$). To samo widać u łazika
+z lękiem: bez warunkowania nie ucieka i jest odsłonięty tak długo jak łazik
+zwykły, a z warunkowaniem ekspozycja spada z 6,59 do 1,63 kroku na Marsie,
+z 7,21 do 3,36 na Atakamie i z 6,86 do 2,99 w wąwozach (test Wilcoxona w parach
+okien, $\pholm\le3\cdot10^{-9}$). Średnie obrażenia na deszcz maleją przy tym
+z 28-30 do 20-26 punktów kadłuba ($\pholm\le3\cdot10^{-5}$); zysk jest
+mniejszy niż w ekspozycji, bo pierwszy deszcz łazik przyjmuje bez obrony.
+Łazik z lękiem, nawet warunkowym, przeżywa jednak rzadko (16-42\%), bo
+ginie na terenie, którego dopiero się uczy: reguły i moduł lęku uzupełniają
+się, a nie zastępują.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{hazard_survival_500.png}\\[3pt]
+\includegraphics[width=\textwidth,trim=0 0 0 27bp,clip]{hazard_coverage_1000.png}
+\caption{Przeżycie i odkryty teren przy czterech zagrożeniach nagłych naraz
+(E4, 200 okien na teren, wariant i misję). \emph{U góry}: przeżycie w misjach do
+500 kroków, w eksploracji (pierwszy rząd) i w jeździe do celu (drugi rząd);
+słupki - odsetek łazików sprawnych na końcu misji z 95\% przedziałem Wilsona,
+linie - odsetek łazików sprawnych w kolejnych krokach. \emph{Na dole}: teren
+odkryty w eksploracji do 1000 kroków [\% mapy]; pudełka - mediana (podana
+liczbą) i kwartyle na końcu misji, wąsy - 1,5 rozstępu międzykwartylowego,
+kropki - pojedyncze symulacje, linie - średnia w kolejnych krokach. Łazik
+utracony zachowuje to, co odkrył, a teren roju to suma widoków trzech łazików.
+Pasy wokół linii - 95\% przedział ufności. Kolory w obu częściach: Standard -
+zwykły, Emotional - z lękiem, Swarm - rój, Fuzzy - rozmyty, Hybrid -
+hybrydowy. Tereny: Mars (krater Jezero), Atacama Desert - pustynia Atakama,
+Procedural gorge - mapa z wąwozami.}
+\label{fig:przezycie}
+\end{figure*}
+
+\subsection{Cztery zagrożenia na trzech terenach (E4)}
+Wszystkie cztery zagrożenia działają tu jednocześnie, z domyślnymi
+częstościami; zdarzenie dotyka łazika średnio co ok. 70 kroków. Wyniki
+zbiorcze (600 par na misję) podają tab.~\ref{tab:e5} i~\ref{tab:testy},
+przebieg w czasie na każdym terenie - rys.~\ref{fig:przezycie}.
+
+\begin{table}[!htb]
+\centering\scriptsize
+\caption{E4, wyniki zbiorcze z trzech terenów [\%]: P - przeżycie,
+O - odkryty teren, T - ukończona trasa; 500 i 1000 - limit kroków.}
+\label{tab:e5}
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+& \multicolumn{4}{c}{Eksploracja} & \multicolumn{3}{c}{Jazda do celu} \\
+\cmidrule(lr){2-5}\cmidrule(l){6-8}
+Wariant & P\textsubscript{500} & O\textsubscript{500} & P\textsubscript{1000} & O\textsubscript{1000} & P\textsubscript{500} & T\textsubscript{500} & T\textsubscript{1000} \\
+\midrule
+Zwykły & 0,8 & 18,3 & 0,2 & 18,3 & 27,5 & 27,5 & 27,5 \\
+Z lękiem & 29,2 & 22,7 & 20,7 & 23,6 & 32,7 & 31,3 & 31,7 \\
+Rój (3 łaziki) & 54,1 & \textbf{44,6} & 45,0 & \textbf{46,6} & 39,4 & 37,4 & 38,2 \\
+Rozmyty & 61,7 & 35,0 & 57,5 & 36,2 & 47,7 & 44,0 & 45,2 \\
+Hybrydowy & \textbf{72,0} & 36,6 & \textbf{66,8} & 39,8 & \textbf{53,0} & \textbf{45,2} & \textbf{47,5} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[!htb]
+\centering\scriptsize
+\caption{E4, testy parami (600 par): różnica $\Delta$ [p.p.] i $\pholm$;
+H - hybrydowy, R - rozmyty, L - z lękiem;
+P\textsubscript{c} - przeżycie w jeździe do celu.}
+\label{tab:testy}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llrlrl@{}}
+\toprule
+& & \multicolumn{2}{c}{500 kroków} & \multicolumn{2}{c}{1000 kroków} \\
+\cmidrule(lr){3-4}\cmidrule(l){5-6}
+Para & Miara & $\Delta$ & $\pholm$ & $\Delta$ & $\pholm$ \\
+\midrule
+H - R & P & $+10{,}3$ & $9{,}9\cdot10^{-6}$ & $+9{,}3$ & $4{,}1\cdot10^{-4}$ \\
+H - R & O & $+1{,}7$ & 0,15 & $+3{,}6$ & $2{,}8\cdot10^{-7}$ \\
+H - R & P\textsubscript{c} & $+5{,}3$ & 0,0078 & $+2{,}3$ & 0,41 \\
+H - R & T & $+1{,}2$ & 0,69 & $+2{,}3$ & 0,41 \\
+H - L & P & $+42{,}8$ & $<10^{-40}$ & $+46{,}2$ & $<10^{-40}$ \\
+H - L & O & $+13{,}9$ & $<10^{-40}$ & $+16{,}2$ & $<10^{-40}$ \\
+H - L & P\textsubscript{c} & $+20{,}3$ & $7{,}3\cdot10^{-18}$ & $+15{,}8$ & $7{,}7\cdot10^{-13}$ \\
+H - L & T & $+13{,}8$ & $2{,}7\cdot10^{-10}$ & $+15{,}8$ & $7{,}7\cdot10^{-13}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Eksploracja.} Łazik hybrydowy przeżywa najczęściej: 72,0\% wobec
+61,7\% rozmytego (+10,3\pp, $\pholm=9{,}9\cdot10^{-6}$), 54,1\% roju i 29,2\%
+łazika z lękiem. Przewaga rośnie z czasem, bo pierwsze zdarzenie dopiero uczy
+sygnału: w kroku 100 wynosi 0,7\pp, w kroku 200 - 4,2\pp, a w kroku 350 -
+10,5\pp{} (średnio z trzech terenów; rys.~\ref{fig:przezycie}, u góry).
+Odkryty teren jest po 500 krokach nieco większy (36,6 wobec 35,0\%), ale
+różnica nie jest istotna ($\pholm=0{,}15$): na początku misji łazik rozmyty
+odkrywa minimalnie więcej (w kroku 200: 23,7 wobec 23,3\%), bo nigdy nie stoi
+w schronieniu, a hybryda wychodzi na prowadzenie dopiero ok. kroku 350, gdy
+więcej jej łazików wciąż jeździ (rys.~\ref{fig:przezycie}, na dole). Na każdym
+terenie z osobna hybryda przeżywa częściej (tab.~\ref{tab:tereny}): o 12\pp{}
+na Marsie, 8\pp{} na Atakamie i 11\pp{} w wąwozach ($p=0{,}004$, 0,036 i 0,001
+bez poprawki); po poprawce Holma w rodzinie 60 testów terenowych istotna
+pozostaje tylko różnica w wąwozach ($\pholm=0{,}033$). W~112 parach przeżył
+tylko łazik hybrydowy, w~50 - tylko rozmyty.
+
+\begin{table}[!htb]
+\centering\scriptsize
+\caption{E4 (500 kroków) na poszczególnych terenach [\%]: P - przeżycie
+eksploracji, O - odkryty teren, P\textsubscript{c} - przeżycie w jeździe do
+celu, T - ukończona trasa; R - rozmyty, H - hybrydowy; 200 okien na
+komórkę.}
+\label{tab:tereny}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{P} & \multicolumn{2}{c}{O} & \multicolumn{2}{c}{P\textsubscript{c}} & \multicolumn{2}{c}{T} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(l){8-9}
+Teren & R & H & R & H & R & H & R & H \\
+\midrule
+Mars & 61,0 & \textbf{73,0} & 41,4 & \textbf{43,9} & 65,5 & \textbf{67,5} & 63,0 & \textbf{65,5} \\
+Atakama & 55,5 & \textbf{63,5} & 37,5 & \textbf{38,6} & 52,5 & \textbf{56,0} & \textbf{47,5} & 47,0 \\
+Wąwozy & 68,5 & \textbf{79,5} & 26,0 & \textbf{27,5} & 25,0 & \textbf{35,5} & 21,5 & \textbf{23,0} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Skąd zysk.} Oba łaziki mają te same reguły terenu, więc cała różnica
+pochodzi z lęku warunkowego. Tab.~\ref{tab:straty} rozkłada straty na przyczyny.
+W eksploracji hybryda traci od meteorytów 14,7\% łazików (rozmyty 22,5\%), od
+piorunów 3,8\% (5,7\%), a na terenie tyle samo (4,7 i 4,8\%); na otwartym terenie
+spędza pod deszczem 7,8 kroku na misję wobec 12,9 i pod burzą 5,5 wobec
+6,7 kroku, choć żyjąc dłużej (średnio 316 wobec 277 kroków), przeżywa więcej
+zdarzeń (2,29 wobec 2,03 deszczu na misję). Po pierwszym zdarzeniu danego typu
+jego sygnał ma średnio $V\approx0{,}71$-$0{,}82$, po drugim 0,87-0,93. Ceną
+jest 20 kroków w schronieniu na misję (ok. 6\% jej czasu).
+
+Tab.~\ref{tab:zdarzenia} pokazuje straty na jedno zdarzenie. Hybryda ucieka na
+sam sygnał, zanim przyjdzie niebezpieczeństwo, w 42,6\% deszczy i 26,7\% burz;
+w pozostałych nie zna jeszcze sygnału, nie ma schronienia w zasięgu albo jest
+już w schronieniu. Średnia strata na deszcz spada o jedną czwartą (24,8 $\to$ 18,6). Przy
+obrywie krawędź odpada w jednym kroku, więc pomóc może tylko reakcja na
+wyuczony przechył: odsetek upadków maleje z 25,2 do 21,4\%. Lawiny są zbyt
+rzadkie (0,2 na misję), by ocenić na nich sam wpływ lęku.
+
+\begin{table}[!htb]
+\centering\scriptsize
+\caption{E4 (500 kroków, obie misje): średnie straty łazika na jedno zdarzenie
+[pkt stanu] i odsetek zdarzeń, na które łazik hybrydowy zareagował już na
+sam sygnał; $n$ - liczba zdarzeń u łazika hybrydowego; R - rozmyty,
+H - hybrydowy.}
+\label{tab:zdarzenia}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+& & \multicolumn{2}{c}{Straty na zdarzenie} & Reakcja na \\
+\cmidrule(lr){3-4}
+Zdarzenie & $n$ & R & H & sygnał [\%] \\
+\midrule
+Deszcz meteorytów & 2469 & 24,8 & \textbf{18,6} & 42,6 \\
+Burza & 1355 & 13,8 & \textbf{10,6} & 26,7 \\
+Lawina kamieni & 268 & 9,3 & \textbf{8,0} & 20,9 \\
+Obryw krawędzi & 654 & 12,2 & \textbf{10,6} & 19,4 \\
+\quad w tym upadki [\%] & & 25,2 & \textbf{21,4} & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[!htb]
+\centering\scriptsize
+\caption{E4 (500 kroków): utrata łazików według przyczyny [\%] oraz
+średnie kroki na misję; R - rozmyty, H - hybrydowy. Razem $=100\%-$
+przeżycie; składniki zaokrąglono, więc ich suma może się różnić o 0,1.}
+\label{tab:straty}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{Eksploracja} & \multicolumn{2}{c}{Jazda do celu} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+& R & H & R & H \\
+\midrule
+Meteoryty & 22,5 & \textbf{14,7} & 19,3 & \textbf{15,7} \\
+Pioruny & 5,7 & \textbf{3,8} & 4,2 & \textbf{3,8} \\
+Lawina & 0,7 & \textbf{0,3} & \textbf{0,8} & 1,7 \\
+Obryw & 4,7 & \textbf{4,5} & 4,5 & \textbf{3,2} \\
+Teren i zużycie & 4,8 & \textbf{4,7} & 23,5 & \textbf{22,7} \\
+\midrule
+Razem & 38,3 & \textbf{28,0} & 52,3 & \textbf{47,0} \\
+\midrule
+Kroki pod deszczem & 12,9 & 7,8 & 10,5 & 7,3 \\
+Kroki w schronieniu & 0 & 20,2 & 0 & 11,6 \\
+Kroki misji & 277 & 316 & 228 & 248 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Jazda do celu.} W kroku 500 sprawnych jest 53,0\% łazików hybrydowych
+i 47,7\% rozmytych ($+5{,}3$\pp, $\pholm=0{,}0078$), z czego najwięcej
+w wąwozach ($+10{,}5$\pp, $\pholm=0{,}020$). Nie przekłada się to na ukończone
+trasy: 45,2 i 44,0\% ($\pholm=0{,}69$). Postoje w schronieniu (11,6 kroku na
+misję) opóźniają hybrydę i 47 jej łazików, choć sprawnych,
+nie zdążyło dotrzeć do celu w 500 krokach (rozmytych: 22).
+
+\subsection{Dłuższe misje}
+Żeby oddzielić bezpieczeństwo od czasu, E4 powtórzono z limitem 1000
+kroków. Do kroku 700 kończy się ponad 90\% misji (łazik ginie, osiąga cel
+albo nie ma już osiągalnych komórek nieodkrytych), więc krzywe się
+wypłaszczają (rys.~\ref{fig:przezycie}, na dole). W eksploracji hybryda
+zachowuje przewagę przeżycia (66,8 wobec 57,5\%, $+9{,}3$\pp,
+$\pholm=4{,}1\cdot10^{-4}$), a przewaga w odkrytym terenie rośnie do
+$+3{,}6$\pp{} (39,8 wobec 36,2\%) i staje się istotna
+($\pholm=2{,}8\cdot10^{-7}$). Po poprawce Holma jest istotna także osobno na
+Marsie ($+4{,}7$\pp, $\pholm=0{,}025$) i na Atakamie ($+3{,}9$\pp,
+$\pholm=0{,}011$), a w wąwozach nie ($+2{,}1$\pp, $\pholm=0{,}16$).
+W jeździe do celu wszystkie ocalałe łaziki rozmyte i hybrydowe docierają do
+celu, a różnica maleje do 47,5 wobec 45,2\% i nie jest istotna
+($\pholm=0{,}41$). Część zysku z kroku 500 to łaziki, które jeszcze jechały
+i zginęły później: w wąwozach w 21 parach łazik rozmyty zginął od meteorytów,
+a hybrydowy - na terenie. Trasa zabija tam ok. trzech czwartych łazików obu
+wariantów; lęk warunkowy zmienia częściej przyczynę utraty niż wynik.
+\section{Dyskusja}\label{sec:dyskusja}
+
+\textbf{Czego dowodzą wyniki.} (1) Przy zagrożeniach nagłych hybryda
+eksploruje bezpieczniej niż sam łazik rozmyty: przeżywa częściej o 9-10\pp,
+istotnie po poprawce Holma, z tym samym znakiem na każdym terenie i także przy
+dwukrotnie dłuższej misji, w której odkrywa też istotnie więcej terenu
+($+3{,}6$\pp). Mechanizm jest jednoznaczny: w eksploracji różnica pochodzi
+niemal wyłącznie ze strat od meteorytów i piorunów, czyli zagrożeń, o których
+reguły nic nie wiedzą (tab.~\ref{tab:straty}). (2) Zysk ten daje sam lęk
+warunkowy. Bez wyuczonego sygnału łazik hybrydowy zachowuje się jak rozmyty,
+a po jednym zdarzeniu ucieka na sygnał: lęk istotnie skraca ekspozycję na
+deszcz i istotnie podnosi przeżycie także przy samych deszczach (E3: o 14,5-21\pp). (3) Hybryda jest znacznie
+lepsza od łazika z samym lękiem ($+42{,}8$\pp{} przeżycia, $+13{,}9$\pp{}
+terenu, $+13{,}8$\pp{} ukończonych tras): wiedza ekspercka o znanym terenie jest
+niezbędna, a uczenie się terenu na własnych wypadkach jest kosztowne
+i grozi uogólnieniem lęku na bezpieczny grunt (E1). Kolejność warstw
+modelu~\cite{b14} - reakcja emocjonalna przed regułą - znajduje więc
+ilościowe uzasadnienie.
+
+\textbf{Czego wyniki nie dowodzą.} (1) Przewagi w ukończonych trasach: 45,2
+wobec 44,0\% (500 kroków) i 47,5 wobec 45,2\% (1000); większe przeżycie po 500
+krokach w dużej części wynika z tego, że hybryda jest wtedy jeszcze w drodze.
+(2) Przewagi w odkrytym terenie w misjach 500-krokowych ($+1{,}7$\pp,
+$\pholm=0{,}15$). (3) Różnic na większości pojedynczych terenów po poprawce na
+wielokrotne porównania - do tego potrzeba więcej okien.
+(4) Że ucieczka dopiero na wywołany lęk jest lepsza niż ucieczka także przed
+samym, jeszcze nieznanym niebezpieczeństwem: to założenie modelu, a nie
+sprawdzana hipoteza. Jego ceną jest pierwsze zdarzenie, które łazik przyjmuje
+bez obrony.
+(5) Przenośności na rzeczywiste misje: częstości i obrażenia zagrożeń nagłych
+są parametrami scenariusza, a nie pomiarami; zdarzenia są centrowane na
+łaziku (każde jest próbą uczenia, nie ma deszczów widzianych z daleka);
+rozpoznawanie sygnatur RGB jest uproszczone; mapy rzeczywiste nie mają modelu
+wysokości.
+
+\textbf{Od czego zależy efekt.} Lęk warunkowy działa tylko wtedy, gdy
+sygnał i niebezpieczeństwo rzeczywiście spotykają łazika razem: znak widziany
+z daleka, gdy deszcz spada poza zasięgiem, jest próbą niesparowaną i wygasza
+skojarzenie. Łazik musi też przeżyć pierwsze zdarzenie, dlatego zysk
+pojawia się dopiero w dalszej części misji, po kolejnych zdarzeniach.
+Wreszcie sygnał musi wyprzedzać niebezpieczeństwo o czas dłuższy niż dojazd do
+schronienia, a schronienie musi być w zasięgu: na Atakamie, gdzie schronień
+jest najmniej (117 na okno wobec 193 na Marsie), ekspozycja po nauczeniu znaku
+jest dwa razy większa niż na Marsie (2,80 wobec 1,42 kroku na deszcz),
+a zysk przeżycia w E3 i E4 - najmniejszy.
+\textbf{Odniesienie do prac źródłowych.} W~\cite{b25} robot z lękiem
+ukończył 77\% misji, a bez lęku 33\%; u nas łazik z lękiem przeżywa
+eksplorację w 47-63\% okien wobec 0-4\% łazika zwykłego (E1), więc kierunek
+efektu się potwierdza. Nowe jest to, że wyuczony lęk przed terenem przegrywa
+z wiedzą ekspercką, a jego właściwe miejsce w architekturze to zagrożenia
+nagłe, których wiedza ekspercka nie obejmuje. Sama ucieczka jest przy tym
+zaprogramowana, a uczenie rozstrzyga tylko, kiedy ją uruchomić, dlatego do
+nauki wystarcza jedno zdarzenie.
+
+\textbf{Koszt.} Fałszywy alarm kosztuje 1,2-1,6 kroku w schronieniu,
+a cała ochrona - ok. 6\% czasu eksploracji i 5\% czasu jazdy do celu.
+W eksploracji to tania polisa; w jeździe do celu, gdzie liczy się czas,
+opóźnienie zmniejsza zysk.
+
+\section{Podsumowanie}
+
+Zbudowano i oceniono hybrydowy moduł sterowania łazika, w którym reguły
+rozmyte obsługują zagrożenia znane, a lęk warunkowy, który uruchamia
+zaprogramowaną ucieczkę - zagrożenia nagłe. Teza potwierdziła się dla
+eksploracji: przy czterech zagrożeniach nagłych hybryda przeżywa o 9-10\pp{}
+częściej niż łazik rozmyty i o 43-46\pp{} częściej niż łazik z samym lękiem,
+a w długich misjach odkrywa też istotnie więcej terenu niż każdy z nich. Nie
+potwierdziła się dla jazdy do celu: hybryda nie kończy trasy istotnie częściej
+niż łazik rozmyty, bo schronienie kosztuje czas, a część ocalonych łazików ginie
+później na terenie.
+
+{\footnotesize
+\begin{thebibliography}{99}\setlength{\itemsep}{0pt}
+\bibitem{b14} A.~Bielecki, \emph{A model of human activity automatization
+as a basis of artificial intelligence systems}, IEEE Trans. Autonomous Mental
+Development 6 (2014) 169-182.
+\bibitem{b17} A.~Bielecki, M.~Bielecka, P.~Bielecki, \emph{Conditioned
+Anxiety Mechanism as a Basis for a Procedure of Control Module of an
+Autonomous Robot}, ICAISC 2017, LNAI 10246, s.~390-398.
+\bibitem{b25} A.~Bielecki, R.~Bielecki, \emph{Functional properties of the
+autonomous robot equipped with the model of conditioned anxiety}, rękopis,
+2025.
+\bibitem{wang} T.~Wang, Y.~Wu, J.~Liang i in., \emph{Analysis and
+Experimental Kinematics of a Skid-Steering Wheeled Robot Based on a Laser
+Scanner Sensor}, Sensors 15 (2015) 9681-9702.
+\bibitem{lrta} S.~Koenig, X.~Sun, \emph{Comparing real-time and incremental
+heuristic search for real-time situated agents}, Autonomous Agents and
+Multi-Agent Systems 18(3) (2009) 313-341.
+\bibitem{korf} R.~E.~Korf, \emph{Real-time heuristic search}, Artificial
+Intelligence 42(2-3) (1990) 189-211.
+\bibitem{sugeno} T.~Takagi, M.~Sugeno, \emph{Fuzzy identification of systems
+and its applications to modeling and control}, IEEE Trans. Systems, Man, and
+Cybernetics 15(1) (1985) 116-132.
+\bibitem{pavlov} I.~P.~Pavlov, \emph{Conditioned Reflexes}, Oxford
+University Press, 1927.
+\bibitem{bolles} R.~C.~Bolles, \emph{Species-specific defense reactions and
+avoidance learning}, Psychological Review 77(1) (1970) 32-48.
+\bibitem{fl88} M.~S.~Fanselow, L.~S.~Lester, \emph{A functional
+behavioristic approach to aversively motivated behavior: predatory imminence
+as a determinant of the topography of defensive behavior}, w: Evolution and
+Learning, Erlbaum, 1988, s.~185-212.
+\bibitem{f90} M.~S.~Fanselow, \emph{Factors governing one-trial contextual
+conditioning}, Animal Learning \& Behavior 18 (1990) 264-270.
+\bibitem{rw72} R.~A.~Rescorla, A.~R.~Wagner, \emph{A theory of Pavlovian
+conditioning: variations in the effectiveness of reinforcement and
+nonreinforcement}, w: Classical Conditioning II, 1972, s.~64-99.
+\bibitem{ledoux} J.~E.~LeDoux, \emph{The Emotional Brain}, Simon \&
+Schuster, 1996.
+\bibitem{mazur} M.~Mazur, \emph{Cybernetyczna teoria układów samodzielnych},
+PWN, Warszawa 1966.
+\bibitem{kepinski} A.~Kępiński, \emph{Rytm życia}, Wydawnictwo Literackie,
+Kraków 1972.
+\bibitem{holm} S.~Holm, \emph{A simple sequentially rejective multiple test
+procedure}, Scandinavian Journal of Statistics 6(2) (1979) 65-70.
+\end{thebibliography}}
+
+\end{document}

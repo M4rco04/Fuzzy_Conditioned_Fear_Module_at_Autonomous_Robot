@@ -26,6 +26,26 @@ function shelterText(data) {
   return ` · ${text}${target}`;
 }
 
+const AWAY_TEXT = {
+  seeking: "getting away from a steep wall",
+  away: "holding clear of the walls",
+};
+
+// Conditioned fear of the ground signals (shown once the rover has met one).
+function groundText(data) {
+  const trials = Number(data.ground_paired_trials ?? 0) + Number(data.ground_unpaired_trials ?? 0);
+  const tremor = Number(data.tremor_association ?? 0);
+  const tilt = Number(data.tilt_association ?? 0);
+  if (trials === 0 && tremor === 0 && tilt === 0 && !data.away_state) {
+    return "";
+  }
+  const away = AWAY_TEXT[data.away_state] ?? "";
+  const target = data.away_state === "seeking" && Array.isArray(data.away_target)
+    ? ` (${data.away_target[0]}, ${data.away_target[1]})`
+    : "";
+  return `<span>Ground signals: tremor ${tremor.toFixed(2)} · tilt ${tilt.toFixed(2)} · paired ${escape(data.ground_paired_trials ?? 0)} · unpaired ${escape(data.ground_unpaired_trials ?? 0)}${away ? ` · ${away}${target}` : ""}</span>`;
+}
+
 export class RoverTooltip {
   constructor(parent) {
     this.element = document.createElement("aside");
@@ -58,6 +78,7 @@ export class RoverTooltip {
       <span>LIDAR ${escape(data.lidar_range)} · RGB ${escape(data.vision_range)}</span>
       <span>Own fears ${escape(data.fear_records)} · received ${escape(data.fear_events_received)}</span>
       ${sky}
+      ${groundText(data)}
       <span class="rover-action">${escape(data.action_reason)}</span>
     `;
     this.element.style.left = `${x + 16}px`;

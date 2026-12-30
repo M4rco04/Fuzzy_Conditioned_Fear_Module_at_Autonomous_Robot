@@ -16,13 +16,21 @@ Parts:
                  response and extinction of the conditioned fear (an
                  extension, not in the papers; only on request)
   meteors      - survival against the number of meteorites: no reaction to
-                 the sky, the innate response and conditioned fear, all
+                 the sky, unconditioned fear only and conditioned fear, all
                  with the same fuzzy terrain rules (only on request)
+  hazards      - all four sudden hazards at once (meteors, storms,
+                 rockfalls, edge collapses; random, at the default rates,
+                 around the rover) on the Mars, Atacama and procedural gorge
+                 maps, for the standard, emotional, fuzzy and hybrid rover
+                 (also with conditioning off) and the swarm, in both missions
+                 (only on request; ``--map`` does not apply, the part runs
+                 all three)
 
 Example:
     uv run study --runs 100 --sens-runs 50 --workers 6
     uv run study --parts conditioning -n 10 --workers 2
     uv run study --parts meteors -n 200 --workers 12
+    uv run study --parts hazards -n 200 --workers 14 --output results/study_hazards
 """
 
 from __future__ import annotations
@@ -41,10 +49,13 @@ import pandas as pd
 
 from config.config import (
     MAP_SOURCES,
+    CollapseConfig,
     ConditionedFearConfig,
     HomeostatConfig,
     MeteorConfig,
+    RockfallConfig,
     SimulationConfig,
+    StormConfig,
 )
 from root.analyze import TESTS, _map_text, _run_one
 from src.analytics.benchmark import rate_interval
@@ -99,7 +110,7 @@ CONDITIONING_SHOWERS = (30, 80, 130, 180, 480)
 CONDITIONING_FALSE_ALARMS = (230, 280, 330, 380, 430)
 # Showers after which the sign has been learnt (exposure compared there).
 LEARNT_SHOWERS = (2, 3, 4)
-INNATE = "Anxiety ×1, innate response only"
+NO_CONDITIONING = "Anxiety ×1, no conditioning"
 CONDITIONING_METEOR = MeteorConfig(
     enabled=True,
     trigger="scheduled",
@@ -107,37 +118,42 @@ CONDITIONING_METEOR = MeteorConfig(
     false_alarm_schedule=CONDITIONING_FALSE_ALARMS,
     zone_center="rover",
 )
+CONDITIONED = "Anxiety ×1 + conditioning"
+# The fuzzy terrain rules with the same conditioned fear of
+# the sky as the conditioned anxious rover.
+HYBRID_SKY = "Hybrid ×1 + conditioning"
 CONDITIONING_CONDITIONS: list[tuple[str, str, int, bool]] = [
     # (condition, navigation mode, rovers, conditioned fear on)
     ("Plain ×1", "online", 1, False),
     ("Fuzzy rules ×1", "fuzzy", 1, False),
-    (INNATE, "emotional", 1, False),
-    ("Anxiety ×1 + conditioning", "emotional", 1, True),
+    (NO_CONDITIONING, "emotional", 1, False),
+    (CONDITIONED, "emotional", 1, True),
     ("Swarm ×3 + conditioning", "swarm_emotional", 3, True),
+    (HYBRID_SKY, "hybrid", 1, True),
 ]
-CONDITIONED = "Anxiety ×1 + conditioning"
 # (A, B, measure): paired tests of the conditioning part.
 CONDITIONING_COMPARISONS = [
-    # The anticipatory response against the innate one (both shelter while
-    # meteors fall; only the conditioned rover does so on the sign).
-    (INNATE, CONDITIONED, "exposed_learnt"),
-    (INNATE, CONDITIONED, "exposed_after_extinction"),
-    (INNATE, CONDITIONED, "damage_per_shower"),
+    # Conditioned fear against none (only it sends a rover to a shelter).
+    (NO_CONDITIONING, CONDITIONED, "exposed_learnt"),
+    (NO_CONDITIONING, CONDITIONED, "exposed_after_extinction"),
+    (NO_CONDITIONING, CONDITIONED, "damage_per_shower"),
     ("Fuzzy rules ×1", CONDITIONED, "shelter_per_false_alarm"),
     ("Fuzzy rules ×1", CONDITIONED, "exposed_learnt"),
     ("Plain ×1", CONDITIONED, "rovers_survived"),
+    # The whole fear module on top of the same fuzzy terrain rules.
+    ("Fuzzy rules ×1", HYBRID_SKY, "exposed_learnt"),
+    ("Fuzzy rules ×1", HYBRID_SKY, "rovers_survived"),
 ]
 CUE_CHECKPOINT = 10  # steps between saved points of the association curve
 
 # Survival against the number of meteorites: 1-8 meteorites per shower step
 # (``MeteorConfig.intensity``, 8-64 per shower) in two protocols, the one of
 # the conditioning part (five showers, five signs alone that extinguish the
-# fear, a last shower) and ten showers without a false alarm. All three
-# conditions drive by the same fuzzy terrain rules (the hybrid rover is the
-# fuzzy rover with a learnt sky response), so they differ only in the
-# reaction to the sky: none at all, the innate response (shelter while
-# meteors fall within reach; the fuzzy rover reacts so, as its rules know
-# nothing of the sign) and conditioned fear (also on the learnt sign).
+# fear, a last shower) and ten showers without a false alarm. Both
+# conditions are the hybrid rover, so they drive by the same fuzzy terrain
+# rules and differ only in the reaction to the sky: none at all (conditioning
+# off, as the fuzzy rover) and conditioned fear (a learnt sign triggers the
+# flight to a shelter).
 METEOR_INTENSITIES = (1.0, 2.0, 3.0, 4.0, 6.0, 8.0)
 METEOR_PROTOCOLS: list[tuple[str, tuple[int, ...], tuple[int, ...]]] = [
     # (protocol, showers, signs without a shower)
@@ -145,19 +161,91 @@ METEOR_PROTOCOLS: list[tuple[str, tuple[int, ...], tuple[int, ...]]] = [
     ("10 showers", tuple(range(30, 500, 50)), ()),
 ]
 NO_SKY_RESPONSE = "No sky response"
-INNATE_RESPONSE = "Innate response only"
 CONDITIONED_FEAR = "Conditioned fear"
 METEOR_CONDITIONS: list[tuple[str, str, ConditionedFearConfig]] = [
     # (condition, navigation mode, sky response)
-    (NO_SKY_RESPONSE, "hybrid", ConditionedFearConfig(enabled=False, innate_response=False)),
-    (INNATE_RESPONSE, "hybrid", ConditionedFearConfig(enabled=False)),
+    (NO_SKY_RESPONSE, "hybrid", ConditionedFearConfig(enabled=False)),
     (CONDITIONED_FEAR, "hybrid", ConditionedFearConfig(enabled=True)),
 ]
 # (A, B): what B adds to A, tested at every number of meteorites.
 METEOR_COMPARISONS = [
-    (NO_SKY_RESPONSE, INNATE_RESPONSE),
-    (INNATE_RESPONSE, CONDITIONED_FEAR),
+    (NO_SKY_RESPONSE, CONDITIONED_FEAR),
 ]
+
+
+# All four sudden hazards at once, started at random at the default rates
+# (HAZARD_RATE_FACTOR) and around the rover: a meteor shower or a storm
+# centred on it, rocks from the walls of a gorge onto it at the bottom of the
+# gorge (never beside a lone rock), an edge that gives way under it on a rim.
+# So every event is a trial the rover can learn from (a sign seen while the
+# danger falls far away would be an unpaired trial, i.e. extinction). The
+# sky warns longer than by default (HAZARD_SKY_WARNING_STEPS instead of 3): a
+# rover that learnt the sign has the time to reach the rocks before the
+# shower or the storm comes. Rockfalls and edge collapses keep their warnings (2 steps).
+# The default zones and damage. One rover (the swarm: three), both missions,
+# the three test terrains. The rover types differ in the reaction: the
+# standard and the fuzzy rovers have no fear module and react to no hazard
+# (the fuzzy rules value only the terrain); the emotional and hybrid rovers
+# and the swarm learn the warning signals (one pairing is enough), and only
+# this conditioned fear makes them flee (to the rocks from meteors and
+# lightning, away from the walls from rocks and a breaking edge); the emotional rovers learn the terrain too, the hybrid one knows
+# it from the fuzzy rules. The swarm: three
+# emotional rovers sharing their map and fears by radio; a shower or a storm
+# is centred on one of them at random, rocks and edges start under any of
+# them, and survival and route completion are per rover.
+HAZARD_RATE_FACTOR = 1.0
+HAZARD_SKY_WARNING_STEPS = 5
+HAZARD_MAPS: list[tuple[str, dict[str, Any]]] = [
+    # (terrain, config overrides); cell size: each map's default
+    ("Mars (Jezero crater)", {"map_source": "mars", "procedural_gorges_enabled": False, "cell_m": None}),
+    ("Atacama Desert", {"map_source": "atacama", "procedural_gorges_enabled": False, "cell_m": None}),
+    ("Procedural gorge", {"map_source": "procedural", "procedural_gorges_enabled": True, "cell_m": None}),
+]
+STANDARD, EMOTIONAL, SWARM, FUZZY, HYBRID = "Standard", "Emotional", "Swarm", "Fuzzy", "Hybrid"
+HAZARD_CONDITIONS: list[tuple[str, str, int, dict[str, Any]]] = [
+    # (condition, navigation mode, rovers, config overrides)
+    (STANDARD, "online", 1, {}),
+    (EMOTIONAL, "emotional", 1, {}),
+    (SWARM, "swarm_emotional", 3, {}),
+    (FUZZY, "fuzzy", 1, {}),
+    (HYBRID, "hybrid", 1, {}),
+]
+ALL_HAZARDS: dict[str, Any] = {
+    "meteor": MeteorConfig(
+        enabled=True, zone_center="rover", rate_per_step=HAZARD_RATE_FACTOR * MeteorConfig().rate_per_step,
+        warning_steps=HAZARD_SKY_WARNING_STEPS,
+    ),
+    "storm": StormConfig(
+        enabled=True, zone_center="rover", rate_per_step=HAZARD_RATE_FACTOR * StormConfig().rate_per_step,
+        warning_steps=HAZARD_SKY_WARNING_STEPS,
+    ),
+    "rockfall": RockfallConfig(enabled=True, rate_per_step=HAZARD_RATE_FACTOR * RockfallConfig().rate_per_step),
+    "collapse": CollapseConfig(enabled=True, rate_per_step=HAZARD_RATE_FACTOR * CollapseConfig().rate_per_step),
+    "conditioned_fear": ConditionedFearConfig(enabled=True),
+}
+# (A, B, what B - A isolates), tested per terrain and mission.
+HAZARD_COMPARISONS = [
+    (STANDARD, FUZZY, "expert rules for the terrain"),
+    (STANDARD, EMOTIONAL, "learnt terrain fear + conditioned fear"),
+    (FUZZY, HYBRID, "conditioned fear on top of the rules"),
+    (EMOTIONAL, HYBRID, "expert rules instead of learnt terrain fear"),
+    (EMOTIONAL, SWARM, "three emotional rovers sharing map and fears (per rover; terrain: the whole swarm)"),
+]
+# Causes of a loss: the four hazards and the rest (terrain, wheels, battery).
+HAZARD_LOSSES = ("meteors", "lightning", "rockfall", "collapse", "other")
+# Hazard -> its warning signal (``src/analytics/metrics.py``) and the column
+# counting its events (dangers that came, false alarms not included).
+HAZARD_SIGNALS = {"meteor": "sky_sign", "storm": "storm_sky", "rockfall": "tremor", "collapse": "tilt"}
+HAZARD_EVENTS = {"meteor": "meteor_showers", "storm": "storm_events", "rockfall": "rockfall_events",
+                 "collapse": "collapse_events"}
+# Time courses saved per simulation every HAZARD_CHECKPOINT steps: rovers
+# operational [%], terrain discovered [%], mean stress and the association of
+# each warning signal (mean over the rovers still operational).
+HAZARD_CHECKPOINT = 25
+HAZARD_SERIES = ("op", "cov", "stress", "hull", "wheels", *(f"v_{signal}" for signal in HAZARD_SIGNALS.values()))
+# Association of each warning signal after the 1st ... HAZARD_TRIALS-th event
+# of its hazard a rover lived through (one conditioning trial per event).
+HAZARD_TRIALS = 4
 
 
 def _apply(config: SimulationConfig, overrides: dict[str, Any]) -> SimulationConfig:
@@ -188,7 +276,86 @@ def _task(task: tuple[str, str, float | None, SimulationConfig, str, str, int, s
         episode.update(sky_event_measures(result, len(config.meteor.schedule)))
     if part == "meteors":
         episode["protocol"] = meteor_protocol(config.meteor)
+    if part == "hazards":
+        episode["terrain"] = value
+        episode.update(hazard_checkpoints(result, config.max_steps))
+        episode.update(hazard_trials(result))
     return episode
+
+
+def hazard_checkpoints(result: dict[str, Any], max_steps: int) -> dict[str, float]:
+    """Time courses of one simulation at fixed steps (``HAZARD_SERIES``).
+
+    After the end of a run the last value is carried on: a destroyed rover
+    stays at 0% operational, a rover at its goal at 100%; the stress, the
+    hull and wheel condition and the associations are NaN once no rover is
+    operational (a destroyed rover keeps its last values and would hide the
+    rest of the course). ``hull_end`` and ``wheels_end``: the condition at
+    the end of the run, NaN unless a rover is still operational.
+    """
+
+    curve = result["curve"]
+    series: dict[str, list[float]] = {
+        "op": [float(c[1]) for c in curve],
+        "cov": [float(c[3]) for c in curve],
+        "stress": [float(c[2]) for c in curve],
+    }
+    condition = result.get("condition_curves") or {}
+    for name in ("hull", "wheels"):
+        series[name] = [float(v) for v in condition.get(name, [])]
+    signals = result.get("signal_curves") or {}
+    for signal in HAZARD_SIGNALS.values():
+        series[f"v_{signal}"] = [float(v) for v in signals.get(signal, [])]
+    out: dict[str, float] = {}
+    for name, values in series.items():
+        for step in range(HAZARD_CHECKPOINT, max_steps + 1, HAZARD_CHECKPOINT):
+            out[f"{name}_{step:04d}"] = values[min(step, len(values)) - 1] if values else math.nan
+    stress = [v for v in series["stress"] if not math.isnan(v)]
+    out["stress_mean"] = sum(stress) / len(stress) if stress else math.nan
+    for name in ("hull", "wheels"):
+        out[f"{name}_end"] = series[name][-1] if series[name] else math.nan
+    return out
+
+
+def hazard_trials(result: dict[str, Any]) -> dict[str, float]:
+    """``trial_<signal>_<k>``: the association of a warning signal after the
+    k-th event of its hazard a rover lived through (the mean over the rovers
+    of the simulation that lived through k such events; NaN when none did)."""
+
+    rovers = result.get("signal_trials") or []
+    out: dict[str, float] = {}
+    for signal in HAZARD_SIGNALS.values():
+        for k in range(1, HAZARD_TRIALS + 1):
+            values = [trials[signal][k - 1] for trials in rovers if len(trials.get(signal, ())) >= k]
+            out[f"trial_{signal}_{k}"] = sum(values) / len(values) if values else math.nan
+    return out
+
+
+def hazard_trial_curve(frame: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
+    """Per group and warning signal: the association after the k-th event of
+    its hazard (mean, standard error, number of rovers ``n`` and the share at
+    the response threshold), from 0 before the first event."""
+
+    threshold = ALL_HAZARDS["conditioned_fear"].response_threshold
+    rows = []
+    for key, group in frame.groupby(keys, sort=False):
+        key = key if isinstance(key, tuple) else (key,)
+        for signal in HAZARD_SIGNALS.values():
+            rows.append({**dict(zip(keys, key)), "signal": signal, "event": 0, "mean": 0.0, "sem": 0.0,
+                         "n": len(group), "learnt": 0.0})
+            for k in range(1, HAZARD_TRIALS + 1):
+                column = f"trial_{signal}_{k}"
+                values = group[column].astype(float).dropna() if column in group else pd.Series(dtype=float)
+                rows.append({
+                    **dict(zip(keys, key)),
+                    "signal": signal,
+                    "event": k,
+                    "mean": float(values.mean()) if len(values) else math.nan,
+                    "sem": float(values.sem()) if len(values) > 1 else 0.0,
+                    "n": len(values),
+                    "learnt": float((values >= threshold).mean()) if len(values) else math.nan,
+                })
+    return pd.DataFrame(rows)
 
 
 def meteor_protocol(meteor: MeteorConfig) -> str:
@@ -304,6 +471,13 @@ def build_tasks(args: argparse.Namespace, base: SimulationConfig) -> list[tuple]
                 for condition, mode, fear in METEOR_CONDITIONS:
                     config = _apply(base, {"meteor": meteor, "conditioned_fear": fear})
                     tasks += [("meteors", condition, intensity, config, condition, mode, 1, "exploration", s)
+                              for s in seeds]
+    if "hazards" in args.parts:
+        for terrain, overrides in HAZARD_MAPS:
+            for condition, mode, rovers, extra in HAZARD_CONDITIONS:
+                config = _apply(base, {**overrides, **ALL_HAZARDS, **extra})
+                for test in TESTS:
+                    tasks += [("hazards", condition, terrain, config, condition, mode, rovers, test, s)
                               for s in seeds]
     return tasks
 
@@ -551,6 +725,142 @@ def meteor_tests(frame: pd.DataFrame) -> pd.DataFrame:
     return pd.concat(tables, ignore_index=True) if tables else pd.DataFrame()
 
 
+HAZARD_PER_ROVER = (
+    # hits and damage
+    "meteor_hits", "storm_hits", "rockfall_hits", "collapse_falls",
+    "meteor_damage", "storm_damage", "rockfall_damage", "collapse_damage",
+    # learning: signals learnt (at the response threshold at least once),
+    # reactions started on a signal alone, terrain fears
+    "signals_learnt", *(f"{signal}_learnt" for signal in HAZARD_SIGNALS.values()),
+    *(f"{hazard}_signal_reactions" for hazard in HAZARD_SIGNALS),
+)
+
+
+def hazard_rows(frame: pd.DataFrame, keys: list[str] | None = None) -> pd.DataFrame:
+    """Per terrain, mission and rover type (or ``keys``): survival and route
+    completion (95% interval), the rovers lost to each hazard, hits, damage,
+    the warning signals learnt and the reactions to a signal alone per rover,
+    the terrain fears, the mean stress and the events per simulation."""
+
+    keys = keys or ["terrain", "test", "condition"]
+    rates = rate_rows(frame, keys)
+    frame = frame.copy()
+    for column in (*(f"lost_to_{cause}" for cause in HAZARD_LOSSES), *HAZARD_PER_ROVER, "meteor_showers",
+                   "storm_events", "rockfall_events", "collapse_events"):
+        if column not in frame:
+            frame[column] = 0
+    for column in ("stress_mean", "hull_end", "wheels_end"):
+        if column not in frame:
+            frame[column] = math.nan
+    rows = []
+    for key, group in frame.groupby(keys, sort=False):
+        key = key if isinstance(key, tuple) else (key,)
+        rovers = float(group["rovers"].sum())
+        row = dict(zip(keys, key))
+        for cause in HAZARD_LOSSES:
+            row[f"lost_to_{cause}_rate"] = float(group[f"lost_to_{cause}"].sum()) / rovers
+        for column in HAZARD_PER_ROVER:
+            row[f"{column}_per_rover"] = float(group[column].sum()) / rovers
+        row["signal_reactions_per_rover"] = sum(row[f"{hazard}_signal_reactions_per_rover"]
+                                                for hazard in HAZARD_SIGNALS)
+        # Per event the rover faced (all events come to it): hull damage, the
+        # share of edge collapses it fell with and the share of events it
+        # answered on the warning signal alone (the first one of a kind cannot
+        # be answered so: the signal is not learnt yet).
+        for hazard, events in HAZARD_EVENTS.items():
+            count = float(group[events].sum())
+            row[f"{hazard}_events_total"] = count
+            row[f"{hazard}_damage_per_event"] = float(group[f"{hazard}_damage"].sum()) / count if count else math.nan
+            row[f"{hazard}_reactions_per_event"] = (
+                float(group[f"{hazard}_signal_reactions"].sum()) / count if count else math.nan
+            )
+        count = row["collapse_events_total"]
+        row["collapse_falls_per_event"] = float(group["collapse_falls"].sum()) / count if count else math.nan
+        for column in ("meteor_showers", "storm_events", "rockfall_events", "collapse_events"):
+            row[f"{column}_mean"] = float(group[column].mean())
+        row["signals_learnt_sem"] = float((group["signals_learnt"] / group["rovers"]).sem())
+        row["fears_per_rover_sem"] = float(group["fears_per_rover"].sem())
+        row["stress_mean"] = float(group["stress_mean"].mean())
+        row["stress_mean_sem"] = float(group["stress_mean"].sem())
+        # Hull and wheel condition [%] of the rovers that finished the
+        # mission operational (NaN when none did).
+        for name in ("hull", "wheels"):
+            values = group[f"{name}_end"].astype(float).dropna()
+            row[f"{name}_end_mean"] = float(values.mean()) if len(values) else math.nan
+            row[f"{name}_end_sem"] = float(values.sem()) if len(values) > 1 else math.nan
+            row[f"{name}_end_n"] = len(values)
+        rows.append(row)
+    return rates.merge(pd.DataFrame(rows), on=keys)
+
+
+def _per_rover(frame: pd.DataFrame) -> pd.DataFrame:
+    """Survivors and rovers at the goal as a share of the rovers of each
+    simulation, so the swarm (three rovers) and a single rover compare per
+    rover (Wilcoxon); for one rover the 0/1 outcome (McNemar) stays."""
+
+    frame = frame.copy()
+    for column in ("rovers_survived", "rovers_at_goal"):
+        frame[column] = frame[column].astype(float) / frame["rovers"].astype(float)
+    return frame
+
+
+def hazard_pooled_tests(frame: pd.DataFrame) -> pd.DataFrame:
+    """The comparisons of ``hazard_tests`` over all three terrains at once
+    (pairs: the same terrain and seed), per mission; Holm within this table."""
+
+    pooled = _per_rover(frame)
+    pooled["seed"] = pooled["terrain"].astype(str) + ":" + pooled["seed"].astype(str)
+    rows = []
+    for a, b, effect in HAZARD_COMPARISONS:
+        for test in TESTS:
+            columns = ["rovers_survived", "terrain_discovered_pct" if test == "exploration" else "rovers_at_goal"]
+            for column in columns:
+                row = paired_test(pooled, a, b, test, column)
+                rows.append({**row, "terrain": "All three", "isolated_effect": effect})
+    return holm(pd.DataFrame(rows))
+
+
+def hazard_curves(frame: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
+    """Mean time course of each series (``HAZARD_SERIES``) per group, over the
+    simulations where it is defined (``n``)."""
+
+    rows = []
+    for key, group in frame.groupby(keys, sort=False):
+        key = key if isinstance(key, tuple) else (key,)
+        for series in HAZARD_SERIES:
+            columns = sorted(c for c in group.columns if c.startswith(f"{series}_") and c[len(series) + 1:].isdigit())
+            for column in columns:
+                values = group[column].astype(float).dropna()
+                rows.append({
+                    **dict(zip(keys, key)),
+                    "series": series,
+                    "step": int(column[len(series) + 1:]),
+                    "mean": float(values.mean()) if len(values) else math.nan,
+                    "sem": float(values.sem()) if len(values) > 1 else 0.0,
+                    "n": len(values),
+                })
+    return pd.DataFrame(rows)
+
+
+def hazard_tests(frame: pd.DataFrame) -> pd.DataFrame:
+    """Paired tests by seed per terrain: survival in both missions, terrain
+    discovered in exploration and route completion in goal navigation (per
+    rover, ``_per_rover``); Holm over the whole table."""
+
+    frame = _per_rover(frame)
+    rows = []
+    for terrain in dict.fromkeys(frame["terrain"]):
+        sub = frame[frame["terrain"] == terrain]
+        for a, b, effect in HAZARD_COMPARISONS:
+            for test in TESTS:
+                columns = ["rovers_survived",
+                           "terrain_discovered_pct" if test == "exploration" else "rovers_at_goal"]
+                for column in columns:
+                    row = paired_test(sub, a, b, test, column)
+                    rows.append({**row, "terrain": terrain, "isolated_effect": effect})
+    return holm(pd.DataFrame(rows))
+
+
 # ----------------------------------------------------------------------
 # Report
 # ----------------------------------------------------------------------
@@ -591,7 +901,9 @@ def write_report(out: Path, args: argparse.Namespace, results: dict[str, Any], s
     text = [
         "# Publication study",
         "",
-        (f"Terrain: {_map_text(args)}. "
+        (("Terrain: Mars (Jezero crater), the Atacama Desert and the procedural map with a gorge (section 7). "
+          if set(results) - {"simulations"} == {"hazards"} else f"Terrain: {_map_text(args)}. ")
+        +
         f"Held-out maps: seeds {args.base_seed}–{args.base_seed + args.runs - 1} (the parameters were tuned on seeds 0–99, `uv run tune`). "
         f"Frozen default parameters. {args.runs} simulations per condition and test; sensitivity uses "
         f"the first {args.sens_runs} seeds. Brackets: 95% interval (Wilson; bootstrap over simulations for several rovers). Paired tests by seed, "
@@ -667,10 +979,11 @@ def write_report(out: Path, args: argparse.Namespace, results: dict[str, Any], s
                   f"{', '.join(map(str, CONDITIONING_FALSE_ALARMS))} (extinction) and one more shower at "
                   f"{CONDITIONING_SHOWERS[-1]} (after extinction). Each shower is announced by the sign "
                   f"({CONDITIONING_METEOR.warning_steps} steps). Defaults of `MeteorConfig` and "
-                  "`ConditionedFearConfig`. Plain rovers never react; all anxious rovers shelter while "
-                  "meteors fall within reach (innate response); only the conditioned rover also "
-                  "shelters on the sign alone; the fuzzy rules know nothing of the sign, so the fuzzy "
-                  "rover too shelters only while meteors fall. "
+                  "`ConditionedFearConfig`. Only the conditioned fear of the learnt sign sends a rover to a "
+                  "shelter, where it stays until the shower is over; plain rovers and the anxious rover "
+                  "without conditioning never shelter; the fuzzy rover has no fear module and shelters neither "
+                  "on the sign nor while meteors fall; the hybrid rover drives by the fuzzy rules and has "
+                  "the same conditioned fear as the conditioned anxious rover. "
                   "*Exposed steps*: steps out of shelter with meteors within reach, per shower and "
                   f"rover, mean over showers {', '.join(map(str, LEARNT_SHOWERS))} (sign learnt) and in "
                   "the last shower (after extinction); this is what the anticipation changes. The "
@@ -724,10 +1037,9 @@ def write_report(out: Path, args: argparse.Namespace, results: dict[str, Any], s
                   f"the fear before the last shower). A meteorite destroys a rover in its cell "
                   f"({meteor.direct_hull_damage:g} hull points) and damages one up to {meteor.impact_radius} "
                   f"cells away ({meteor.splash_hull_damage:g}/d²); a shelter takes "
-                  f"{100 * meteor.shelter_protection:.0f}% of the damage. One rover; all three conditions "
-                  "drive by the same fuzzy terrain rules and differ only in the reaction to the sky: none, "
-                  "the innate response (shelter while meteors fall within reach; the fuzzy rover reacts so, "
-                  "as its rules know nothing of the sign) and conditioned fear (also on the learnt sign). "
+                  f"{100 * meteor.shelter_protection:.0f}% of the damage. One rover; both conditions "
+                  "drive by the same fuzzy terrain rules and differ only in the reaction to the sky: none "
+                  "(conditioning off) and conditioned fear (the learnt sign sends the rover to a shelter). "
                   "Without a shelter within reach every rover goes on with its mission."), ""]
         conditions = [c for c, _, _ in METEOR_CONDITIONS if c in set(rates["condition"])]
         keys = [(p, v) for p in protocols for v in sorted(rates[rates.protocol == p]["value"].unique())]
@@ -764,9 +1076,121 @@ def write_report(out: Path, args: argparse.Namespace, results: dict[str, Any], s
                       "over the maps for the survival averaged over all numbers; Holm within the table):"), "",
                      _test_table(tests[tests["protocol"] == protocol], "meteorites_per_step"), ""]
         text += ["![survival against the number of meteorites](plots/meteors.png)", ""]
+    if "hazards" in results:
+        text += _hazard_report(*results["hazards"])
     report = out / "report.md"
     report.write_text("\n".join(text), encoding="utf-8")
     return report
+
+
+def _hazard_report(rates: pd.DataFrame, tests: pd.DataFrame, pooled_tests: pd.DataFrame | None = None,
+                   trial_curve: pd.DataFrame | None = None) -> list[str]:
+    meteor, storm, rockfall, collapse = (ALL_HAZARDS[name] for name in ("meteor", "storm", "rockfall", "collapse"))
+    fear = ALL_HAZARDS["conditioned_fear"]
+    rate = ("the default rate" if HAZARD_RATE_FACTOR == 1.0
+            else f"{HAZARD_RATE_FACTOR:g} times the default rate")
+    text = ["## 7. All hazards on three terrains", "",
+            ("Meteor showers, storms with lightning, rockfalls and edge collapses together, each started at "
+             f"random at {rate} (per idle step: meteors "
+             f"{meteor.rate_per_step:g}, storms {storm.rate_per_step:g}; rocks {rockfall.rate_per_step:g} per step "
+             f"of a rover at the bottom of a gorge, an edge collapse {collapse.rate_per_step:g} per step of a rover "
+             "on a rim) and around the rover: a shower or a storm is centred on it, rocks fall from the walls of "
+             "the gorge onto the foot of the walls near it (nowhere else: a lone steep block or the slip face of "
+             "a dune is no gorge wall), an edge gives way under it. So every event is a trial the rover can learn "
+             "from. Warning signals: "
+             f"{meteor.warning_steps} steps before a shower and {storm.warning_steps} before a storm (default "
+             f"{MeteorConfig().warning_steps}), so a rover that learnt the sign can reach the rocks in time; "
+             f"{rockfall.warning_steps} before rocks fall, {collapse.warning_steps} before an edge gives way. "
+             "Default zones and damage. One rover (the swarm: three); exploration and goal navigation on the Jezero "
+             "crater (Mars), the Atacama Desert and the procedural map with a gorge. The rover types differ in "
+             "their reaction: the standard and the fuzzy rovers have no fear module and react to no hazard (the "
+             "fuzzy rules value only the terrain); the emotional and hybrid rovers and the swarm learn the "
+             "warning signals, and only this conditioned fear makes them flee (to the rocks from meteors and "
+             "lightning, away from the walls from rocks and a breaking edge; the emotional rovers "
+             "learn the terrain too, the hybrid one knows it from the fuzzy rules). The swarm is three emotional rovers that share their "
+             "map and fears by radio; a shower or a storm is centred on one of them at random, rocks and an edge "
+             "start under any of them, and its survival and route completion are per rover (its tests against "
+             "the single emotional rover compare the share of rovers, Wilcoxon). One pairing of a signal with its "
+             f"danger is enough (learning rate {fear.learning_rate:g}, response threshold "
+             f"{fear.response_threshold:g}): from then on the signal alone raises the conditioned stress and "
+             "sends the rover to shelter or away from the wall."), ""]
+    text += ["![survival](plots/hazard_survival.png)", "", "![route completed](plots/hazard_route.png)", "",
+             "![terrain discovered](plots/hazard_coverage.png)", ""]
+    text.append(_table(
+        ["Terrain", "Mission", "Rover", "Survival", "Route completed", "Terrain discovered [%]",
+         "Lost to meteors / lightning / rocks / collapse / other [%]"],
+        [[r.terrain, TESTS[r.test], r.condition, _pct(r.survival_rate, r.survival_ci_low, r.survival_ci_high),
+          _pct(r.route_completed_rate, r.route_completed_ci_low, r.route_completed_ci_high)
+          if r.test == "goal_navigation" else "–",
+          f"{r.terrain_discovered_mean:.1f}" if r.test == "exploration" else "–",
+          " / ".join(f"{100 * getattr(r, f'lost_to_{cause}_rate'):.1f}" for cause in HAZARD_LOSSES)]
+         for r in rates.itertuples()]))
+    text += ["", ("Learnt fears and reactions per rover (mean): warning signals learnt (out of four: sky sign, "
+                  "storm sky, tremor, tilt; association at the response threshold at least once) and the share "
+                  "of rovers that learnt each, reactions started on a signal alone before the danger came, "
+                  "terrain fears in memory (emotional rover) and the mean stress:"), ""]
+    text.append(_table(
+        ["Terrain", "Mission", "Rover", "Signals learnt", "Sky sign / storm sky / tremor / tilt [%]",
+         "Reactions to a signal alone", "Terrain fears", "Mean stress"],
+        [[r.terrain, TESTS[r.test], r.condition, f"{r.signals_learnt_per_rover:.2f}",
+          " / ".join(f"{100 * getattr(r, f'{signal}_learnt_per_rover'):.0f}" for signal in HAZARD_SIGNALS.values()),
+          f"{r.signal_reactions_per_rover:.2f}", f"{r.fears_per_rover_mean:.1f}", _num(r.stress_mean, 1)]
+         for r in rates.itertuples()]))
+    text += ["", "![learnt fears](plots/hazard_fears.png)", ""]
+    if trial_curve is not None and not trial_curve.empty:
+        text += [("Association of each warning signal after the first, second, ... event of its hazard the rover "
+                  "lived through (all terrains and missions; mean over the rovers that lived through that many, "
+                  "and the share of them at the response threshold):"), ""]
+        learners = [c for c in (EMOTIONAL, SWARM, HYBRID) if c in set(trial_curve["condition"])]
+        rows = []
+        for condition in learners:
+            for signal in HAZARD_SIGNALS.values():
+                sub = trial_curve[(trial_curve["condition"] == condition) & (trial_curve["signal"] == signal)
+                                  & (trial_curve["event"] > 0)].sort_values("event")
+                rows.append([condition, signal.replace("_", " ")] + [
+                    "–" if not r.n else f"{r.mean:.2f} ({100 * r.learnt:.0f}%, n={r.n:.0f})"
+                    for r in sub.itertuples()])
+        text.append(_table(["Rover", "Signal"] + [f"After event {k}" for k in range(1, HAZARD_TRIALS + 1)], rows))
+        text.append("")
+    text += ["![learning of the warning signals](plots/hazard_learning.png)", "",
+             "![stress](plots/hazard_stress.png)"]
+    text += ["", ("Hull and wheel condition of the rovers that finished the mission operational (mean at the end; "
+                  "a rover is lost at 0):"), ""]
+    text.append(_table(
+        ["Terrain", "Mission", "Rover", "Survivors", "Hull [%]", "Wheels [%]"],
+        [[r.terrain, TESTS[r.test], r.condition, f"{r.hull_end_n:.0f}", _num(r.hull_end_mean, 1),
+          _num(r.wheels_end_mean, 1)]
+         for r in rates.itertuples()]))
+    text += ["", "![hull condition](plots/hazard_hull.png)", "", "![wheel condition](plots/hazard_wheels.png)"]
+    text += ["", ("Per event the rover faced (all events come to it): hull damage, the share of edge collapses it fell "
+                  "with, and the share of events it answered on the warning signal alone (the first event of a kind "
+                  "cannot be: its signal is not learnt yet):"), ""]
+    text.append(_table(
+        ["Terrain", "Mission", "Rover", "Damage per shower / storm / rockfall", "Falls per collapse",
+         "Answered on the signal: showers / storms / rockfalls / collapses [%]"],
+        [[r.terrain, TESTS[r.test], r.condition,
+          " / ".join(_num(getattr(r, f"{hazard}_damage_per_event"), 1) for hazard in ("meteor", "storm", "rockfall")),
+          _num(r.collapse_falls_per_event, 2),
+          " / ".join(_num(100 * getattr(r, f"{hazard}_reactions_per_event"), 0) for hazard in HAZARD_SIGNALS)]
+         for r in rates.itertuples()]))
+    text += ["", "Events per simulation, hits and hull damage per rover (mean):", ""]
+    text.append(_table(
+        ["Terrain", "Mission", "Rover", "Showers / storms / rockfalls / collapses",
+         "Meteor / lightning / rock hits, falls", "Damage: meteors / lightning / rocks / falls"],
+        [[r.terrain, TESTS[r.test], r.condition,
+          (f"{r.meteor_showers_mean:.1f} / {r.storm_events_mean:.1f} / {r.rockfall_events_mean:.1f} / "
+           f"{r.collapse_events_mean:.1f}"),
+          (f"{r.meteor_hits_per_rover:.2f} / {r.storm_hits_per_rover:.2f} / {r.rockfall_hits_per_rover:.2f} / "
+           f"{r.collapse_falls_per_rover:.2f}"),
+          " / ".join(f"{getattr(r, f'{hazard}_damage_per_rover'):.1f}" for hazard in HAZARD_SIGNALS)]
+         for r in rates.itertuples()]))
+    text += ["", "![losses, damage and reactions per hazard](plots/hazard_damage.png)", "",
+             "Paired tests by seed (Holm over the whole table):", "",
+             _test_table(tests, "terrain"), ""]
+    if pooled_tests is not None and not pooled_tests.empty:
+        text += [("The same comparisons over all three terrains at once (pairs: the same terrain and seed, 600 per "
+                  "mission; Holm within this table):"), "", _test_table(pooled_tests), ""]
+    return text
 
 
 # ----------------------------------------------------------------------
@@ -779,7 +1203,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--base-seed", type=int, default=1000, help="First held-out seed.")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--parts", nargs="+", default=["swarm", "ablation", "sensitivity", "noise"],
-                        choices=["swarm", "ablation", "sensitivity", "noise", "conditioning", "meteors"])
+                        choices=["swarm", "ablation", "sensitivity", "noise", "conditioning", "meteors", "hazards"])
     parser.add_argument("--max-steps", type=int, default=500)
     parser.add_argument("--map", dest="map_source", default=SimulationConfig().map_source,
                         choices=MAP_SOURCES,
@@ -889,6 +1313,30 @@ def main(argv: list[str] | None = None) -> int:
         tests.to_csv(out / "meteor_tests.csv", index=False, float_format="%.4g")
         study_plots.plot_meteors(rates, CONDITIONING_METEOR, out / "plots" / "meteors.png")
         results["meteors"] = (rates, tests)
+    if "hazards" in args.parts:
+        sub = frame[frame["part"] == "hazards"]
+        rates, tests, pooled_tests = hazard_rows(sub), hazard_tests(sub), hazard_pooled_tests(sub)
+        pooled = hazard_rows(sub, ["terrain", "condition"])  # both missions
+        curves = hazard_curves(sub, ["terrain", "test", "condition"])
+        learning = hazard_curves(sub, ["condition"])  # all terrains and missions
+        trial_curve = hazard_trial_curve(sub, ["condition"])
+        rates.to_csv(out / "hazards.csv", index=False, float_format="%.4f")
+        trial_curve.to_csv(out / "hazard_learning.csv", index=False, float_format="%.4f")
+        tests.to_csv(out / "hazard_tests.csv", index=False, float_format="%.4g")
+        pooled_tests.to_csv(out / "hazard_tests_pooled.csv", index=False, float_format="%.4g")
+        curves.to_csv(out / "hazard_curves.csv", index=False, float_format="%.4f")
+        threshold = ALL_HAZARDS["conditioned_fear"].response_threshold
+        plots = out / "plots"
+        study_plots.plot_hazard_survival(rates, curves, plots / "hazard_survival.png")
+        study_plots.plot_hazard_route(rates, plots / "hazard_route.png")
+        study_plots.plot_hazard_coverage(sub, curves, plots / "hazard_coverage.png")
+        study_plots.plot_hazard_condition(rates, curves, "hull", plots / "hazard_hull.png")
+        study_plots.plot_hazard_condition(rates, curves, "wheels", plots / "hazard_wheels.png")
+        study_plots.plot_hazard_stress(rates, curves, plots / "hazard_stress.png")
+        study_plots.plot_hazard_fears(rates, plots / "hazard_fears.png")
+        study_plots.plot_hazard_damage(pooled, plots / "hazard_damage.png")
+        study_plots.plot_hazard_learning(learning, trial_curve, threshold, plots / "hazard_learning.png")
+        results["hazards"] = (rates, tests, pooled_tests, trial_curve)
 
     report = write_report(out, args, results, seconds)
     print(report.read_text(encoding="utf-8"))
