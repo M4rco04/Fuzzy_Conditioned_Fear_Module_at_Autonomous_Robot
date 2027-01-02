@@ -1,0 +1,996 @@
+\documentclass[10pt,a4paper,twocolumn]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=1.5cm,columnsep=0.6cm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{algorithm}
+\usepackage[noend]{algpseudocode}
+\captionsetup{font=small,labelfont=bf,skip=3pt}
+\setlength{\parskip}{0pt}
+\setlength{\intextsep}{6pt plus 2pt minus 2pt}
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\dbltextfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\emergencystretch}{1.5em}
+\usepackage{titlesec}
+\titlespacing*{\section}{0pt}{6pt plus 2pt minus 1pt}{3pt}
+\titlespacing*{\subsection}{0pt}{4pt plus 2pt minus 1pt}{2pt}
+\titleformat*{\section}{\normalsize\bfseries}
+\titleformat*{\subsection}{\small\bfseries}
+\graphicspath{{figures/}}
+
+\floatname{algorithm}{Algorithm}
+\algrenewcommand\algorithmicif{\textbf{if}}
+\algrenewcommand\algorithmicthen{\textbf{then}}
+\algrenewcommand\algorithmicelse{\textbf{else}}
+\algrenewcommand\algorithmicreturn{\textbf{end of step}}
+
+\newcommand{\pholm}{p_{\mathrm{H}}}
+\newcommand{\pp}{~pp}
+
+\title{\vspace{-1.4cm}\large\textbf{Hybrid control module for an autonomous rover:\\
+fuzzy rules for known hazards, conditioned fear for sudden hazards}\\[2pt]
+\normalsize\textit{Fuzzy Conditioned Fear Module at Autonomous Robot}\vspace{-0.3cm}}
+\author{\normalsize\mbox{Marek Górny, Antoni Kubiak, Robert Filas, Wiktor Janecki, Karol Jachym, Bartosz Gdowski}}
+\date{\vspace{-0.4cm}\small Project report \quad January 4, 2027}
+
+\begin{document}
+\twocolumn[
+\begin{@twocolumnfalse}
+\maketitle
+\vspace{-0.5cm}
+\begin{abstract}
+\noindent A planetary rover faces two kinds of hazards: \emph{known} ones (boulders, sharp
+rocks, steep slopes, sand, shadow), which an expert can describe before the mission,
+and \emph{sudden} ones (a meteorite shower, an electrical storm, a rock avalanche,
+an edge collapse), whose place and time cannot be predicted and which are
+announced only by warning signals. We propose hybrid control:
+fuzzy rules assign costs to the terrain, while the rover responds to sudden hazards
+with conditioned fear, which after a single event associates the signal
+with the danger, raises stress, and triggers a preprogrammed escape (to the shelter
+of rocks or away from walls), and which is extinguished after false alarms. Unless
+conditioned fear is evoked, the rover does not escape. The module was evaluated in
+a simulation of the Pioneer P3-AT robot on windows of real maps of Mars (Jezero
+crater) and the Atacama Desert and on a map with gorges, in more than 50,000
+simulations with paired tests and the Holm correction. Without sudden hazards, the
+hybrid rover is by construction identical to the fuzzy one. Under four sudden
+hazards, its survival rate in exploration is 10.3\pp{} higher than that of the fuzzy
+rover (72.0 vs.\ 61.7\%) and 42.8\pp{} higher than that of the rover with fear
+alone. In missions twice as long, the survival advantage
+persists ($+9.3$\pp), and the hybrid also discovers significantly more terrain
+($+3.6$\pp). The entire gain
+comes from conditioned fear, because both rovers have the same terrain rules.
+In goal-directed driving, the hybrid survives 500 steps more often but does not
+complete the route significantly more often: stops in shelter prolong the mission, and
+some of the rescued rovers are later lost to the terrain.
+\end{abstract}
+\vspace{0.3cm}
+\end{@twocolumnfalse}
+]
+
+\section{Introduction}
+
+A planetary rover moves over terrain that is only partly known, and communication
+with Earth is delayed and at times interrupted, so the rover must make its own
+safety decisions. The hazards it encounters are of two kinds.
+\emph{Known hazards}~- boulders, sharp rocks, steep slopes, loose
+sand, deep shadow~- can be described before the mission: it is known that a slope
+steeper than the traction limit tips the robot over and that sand bogs it down.
+\emph{Sudden hazards}~- a meteorite shower, an electrical storm, a rock
+avalanche in a gorge, the collapse of a cliff edge~- are rare and brief, and their
+place and time cannot be specified in advance. They are announced only by signals
+(a change in the color of the sky, ground tremor, tilting of the edge) whose meaning
+the robot can learn only from experience.
+
+In~\cite{b17,b25}, the mechanism of \emph{conditioned fear} was proposed as the basis
+for the control module of an autonomous robot: when internal detectors
+(battery, damage, slip) report an alarm state, the circumstances
+held in short-term memory are memorized in a single act as
+a hazard pattern, and the similarity of the current circumstances to the pattern
+triggers an escape. Applied to terrain classes, this mechanism
+raised the survival of the rover in exploration from about~5
+to 49-57\%, but it lost to expert rules (94-96\%): a rover with fear
+must survive a tip-over to learn to fear a slope, whereas a rule knows this from the start.
+
+Hence the thesis of this work: \textbf{known hazards should be handled by expert
+knowledge encoded in fuzzy rules, and sudden hazards by conditioned fear of
+warning signals, which triggers a preprogrammed escape}. The hybrid rover should
+explore better than a rover controlled by rules alone and better than a rover
+controlled by fear alone. This division corresponds to the layered control model~\cite{b14}:
+reflexes belong to the biological level, fear and the
+``toward'' and ``away from'' reactions to the emotional level, and rules to the conscious level.
+
+The contributions of this work are: (i) a hybrid architecture together with
+a specification (equations, thresholds, order of reactions) sufficient for reimplementation
+(Sec.~\ref{sec:arch}); (ii) a test environment with real maps,
+the physics of the Pioneer P3-AT robot~\cite{wang}, and four sudden hazards
+with signals and false alarms (Sec.~\ref{sec:env}); (iii) a statistical
+evaluation that measures the gain from conditioned fear under the same terrain
+rules and shows where this gain is small and why
+(Secs.~\ref{sec:wyniki}-\ref{sec:dyskusja}).
+
+\section{Theoretical background}\label{sec:teoria}
+
+In Pavlov's terms~\cite{pavlov}, a meteorite strike is an \emph{unconditioned
+stimulus}: it causes damage and, through the homeostat, stress. The change in the color
+of the sky that precedes the shower becomes a \emph{conditioned stimulus} once the rover
+has experienced what follows it, and from then on it evokes fear and stress by itself. In our
+model, only this \emph{conditioned fear} triggers an escape; a hazard whose
+signal the rover does not know does not by itself cause an escape. According to the theory of species-specific defense reactions~\cite{bolles},
+an animal does not learn defense from scratch: fleeing and seeking a hiding place are innate,
+and what is learned is \emph{when} to trigger them. Escape to shelter was therefore
+built in as a reflex, and the rover learns only the signals that
+trigger it. The form of defense depends on the intensity of the threat (\emph{predatory
+imminence}~\cite{fl88}); in our model it is selected by the strength of fear: a weak
+association makes the rover slow down, a strong one makes it escape to shelter. Fear is formed after a single event~\cite{f90},
+because a second one could be the last, and the further course of the association (strengthening,
+and extinction after false alarms) is described by the
+Rescorla-Wagner rule~\cite{rw72}. The fast subcortical pathway~\cite{ledoux} justifies
+letting the reaction to a signal bypass the rule layer and take priority over it.
+In terms of the theory of autonomous systems~\cite{mazur}, the battery is
+the accumulator, solar charging is the power supply, and the homeostat keeps the internal
+state within admissible limits, which corresponds to information
+metabolism~\cite{kepinski}.
+
+\section{Simulation environment}\label{sec:env}
+
+\begin{table*}[t]
+\centering\scriptsize
+\caption{Sudden hazards. Each has the following phases: signal $\to$ danger
+$\to$ 30-step pause; a false alarm is the signal alone. $d$~- distance
+in cells. In experiment E4 the signal from the sky lasts 5 steps.}
+\label{tab:zagrozenia}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+& Meteorite shower & Electrical storm & Rock avalanche & Edge collapse \\
+\midrule
+Signal & the sky changes color from RGB (200,150,120) to (140,180,255); 3 steps
+ & the sky darkens and turns purple, RGB (120,40,140); 3 steps
+ & ground tremor, felt up to 2 cells from the zone; 2 steps
+ & tilting and cracking of the edge, up to 1 cell from the zone; 2 steps \\
+Danger & 8 steps, Poisson(2) impacts per step in a zone of radius 8
+ & 8 steps, on average 1 discharge per step in a zone of radius 6
+ & 3 steps; each cell of the zone (radius 4, at the foot of the gorge walls) is hit with prob.~0.2 per step
+ & 1 step; a zone of radius 1 on the edge breaks off \\
+Triggering & 0.01 per event-free step & 0.005 per step
+ & 0.02 per step when the rover is on the gorge floor & 0.05 per step when the rover is on the edge \\
+Damage & hit on the rover's cell: hull $-100$; at distance $d\le3$: $-35/d^2$
+ & hit: hull $-35$, battery $-15$; a bolt within radius 1 strikes the nearest rover;
+   ground current up to $d=2$: hull $-6/d^2$, battery $-2/d^2$
+ & rocks on the rover's cell: $-30$, next to it: $-8$; with prob.~0.2 a rock remains as a boulder
+ & fall: hull $-30$, wheels $-20$, and a tip-over (righted in 70\% of cases); the edge becomes a slope \\
+In shelter & 20\% of the damage & 20\% of the damage; lightning is not attracted & no protection & no protection \\
+Rover's reaction & to shelter & to shelter & away from the walls (out of reach of the rocks) & away from the edge \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\begin{figure*}[t]
+\centering\small
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{@{}ccc@{}}
+\includegraphics[width=0.327\textwidth]{map_mars.png} &
+\includegraphics[width=0.327\textwidth]{map_atacama.png} &
+\includegraphics[width=0.327\textwidth]{map_gorges.png}
+\end{tabular}\\[3pt]
+\includegraphics[width=0.92\textwidth]{terrain_classes.png}
+\caption{Example windows of the three maps used in the experiments (seed 2025, $50\times50$
+cells; cell side: 50~m on Mars and on the gorge map, 20~m in the Atacama).
+\emph{Top}: 3D view from the application; from the left: Mars, Atacama, and the gorge map.
+\emph{Bottom}: terrain classes of the same windows. The top corner of the 3D view corresponds
+to the point $(0,\,0)$ on the class map, and the right corner to the point $(50,\,0)$. The class
+colors at the bottom were chosen for legibility, so they differ from the colors in the 3D view.}
+\label{fig:mapy}
+\end{figure*}
+
+\subsection{Terrain}
+The world is a hexagonal grid of $50\times50$ cells; a simulation step is
+a move to one of the eight neighboring cells, a camera rotation, or waiting in place.
+Grid windows are created, according to a seed, from two GeoPackage maps: the geological
+units of Jezero crater on Mars (50~m cells) and a terrain classification of
+the Atacama Desert (20~m). Features that the maps do not
+distinguish were added to them: craters, dunes, cliffs, boulder fields, deep shadow, and dust
+storms. An average window (Mars/Atacama) consists of regolith 59/55\%, sand 13/31\%,
+ventifacts 20/6\%, slope 4/3\%, and boulders 4/5\%, while shadow (2/3\%) and dust (9/9\%)
+overlap these classes. The third map
+is generated: fractal noise with corridors of safe regolith and a network of
+gorges (the main one 5 cells wide, branches 3 cells wide, walls of
+30-42$^\circ$, a depth of about 73~m, ramps up to the plateau about every 14 cells).
+Example windows of the three maps are shown in Fig.~\ref{fig:mapy}, and the effects of the terrain classes
+are given in Table~\ref{tab:teren}.
+
+\begin{table}[!htb]
+\centering\scriptsize
+\caption{Terrain classes: risk $r$ (input to the fuzzy rules), mean traversal
+cost $\mu$ and its deviation $\sigma$ (route costing), and the mean effect of
+a single entry on the rover (validation measurement of the model).}
+\label{tab:teren}
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabularx}{\columnwidth}{@{}lccc>{\raggedright\arraybackslash}X@{}}
+\toprule
+Class & $r$ & $\mu$ & $\sigma$ & Effect of a single entry \\
+\midrule
+Regolith & 0 & 1.0 & 0.70 & battery $-0.75$\%; the rover charges here \\
+Boulders & 1 & $\infty$ & - & impassable, detected by LIDAR \\
+Sand & 0.15 & 2.0 & 0.71 & battery $-3.9$\%, 55\% loss of speed, bogging down in 21\% of entries \\
+Ventifacts & 0.35 & 1.8 & 0.76 & wheels $-6$, hull $-1$; invisible to LIDAR \\
+Steep slope & 0.5 & 2.5 & 0.92 & tip-over in 65\% of entries (hull $-40$, wheels $-25$); the rover rights itself with prob.~0.7 \\
+Shadow & 0.2 & 2.0 & 0.38 & battery $-(4+0.75\,t)$\%, $t$~- time in shadow; cooling of the hull \\
+Dust & 0.15 & 1.8 & 0.66 & battery $-1.7$\%, abrasion of the wheels and hull; charging at 21\% power \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Rover}
+The model is the four-wheeled, skid-steered Pioneer P3-AT robot
+measured in~\cite{wang}. From this model we took the slip (from the
+stress-displacement law $\tau = p\,\mu\,(1-e^{-j/K})$), the traversal energy,
+the turning cost (coefficient of the instantaneous centers of rotation $\chi = 1.4728$),
+and the traction limit $\sin\alpha + f_r\cos\alpha = \mu$, i.e.,
+$\alpha\approx19.7^\circ$. Sand and dust were calibrated with data from the
+Curiosity and Opportunity rovers. The RGB camera (field of view $120^\circ$, range
+3 cells, noise $\mathcal{N}(0,\sigma^2)$ per channel, $\sigma=5$) sees terrain
+classes as color signatures, and the LIDAR (2 cells) sees only boulders. Internal
+detectors measure the battery $B$, the condition of the hull $C^h$ and of the wheels $C^k$ (scale 0-100),
+and the slip $s$; the rover is lost when $B$, $C^h$, or $C^k$ drops to zero.
+Below 40\% battery, the rover drives onto regolith and charges (5\% per step up to
+90\%). Before entering a cell it has not yet seen, it turns the camera
+toward it.
+
+\begin{figure*}[t]
+\centering\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}cc@{}}
+\includegraphics[width=0.485\textwidth]{hazard_meteor_shower.png} &
+\includegraphics[width=0.485\textwidth]{hazard_storm.png} \\
+(a) Meteorite shower & (b) Electrical storm \\[3pt]
+\includegraphics[width=0.485\textwidth]{hazard_rock_avalanche.png} &
+\includegraphics[width=0.485\textwidth]{hazard_edge_collapse.png} \\
+(c) Rock avalanche & (d) Edge collapse
+\end{tabular}
+\caption{The four sudden hazards in the application (hybrid rover, events triggered
+manually): (a) and (b) on the Mars map, (c) and (d) on the gorge map.
+(a) Meteorites in flight and impact sites; red cell~- a hit, lighter
+rings around it~- the range of the fragments (3 cells). (b) Lightning strikes the terrain,
+the sky is purple, and dust hangs in the air. (c) Rocks fall down the wall
+of the gorge; the rover is standing on the plateau, out of their reach. (d) The edge of the gorge
+breaks off under the rover. Blue hexagons mark shelters, i.e., regolith cells next to
+large boulders. The 3D model of the rover is illustrative.}
+\label{fig:zagrozenia}
+\end{figure*}
+
+\subsection{Sudden hazards}
+The parameters of the four hazards are given in Table~\ref{tab:zagrozenia}, and their appearance
+in the application is shown in Fig.~\ref{fig:zagrozenia}. An avalanche starts
+only when the rover is on the floor of a gorge; an edge collapse, only when it is on
+the edge of a cliff. A \emph{shelter} is a regolith cell adjacent
+to large boulders: it protects against 80\% of the damage from meteorites and lightning, but not
+against an avalanche or an edge collapse. A window contains on average 193 (Mars), 117
+(Atacama), and 184 (gorges) shelters per about 2400 traversable cells.
+
+\subsection{Software}\label{sec:program}
+The simulation is written in Python, and its course is shown by an application that runs
+in the browser (Fig.~\ref{fig:program}). The application decides nothing by itself:
+every step is computed by the server with the same model that was used in the experiments,
+and the browser renders its state in 3D (Three.js library). The user can
+play back a mission, execute it step by step, monitor the state of the rover, and trigger
+around it any of the four sudden hazards or the signal alone, i.e., a false
+alarm. The hazard panel then shows what the rover senses, how strong its fear is,
+and how it reacts. The results in Sec.~\ref{sec:wyniki} were obtained without the application, in batches of
+simulations launched from the command line.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{program_view.png}
+\caption{The program window at step 14 of a hybrid rover mission on the Mars map. In the center,
+the rover and the path it has traveled (thin line); around it, the terrain: regolith, light patches
+of sand, pink steep slopes, boulders, clouds of dust, and brown ventifacts; blue
+hexagons~- shelters. \emph{Bottom right}: the mission panel with the step number, control
+variant, buttons (play, single step, reset, whole-map view), shelter
+toggle, and speed, and below them the state of rover R0: battery (BAT), stress (STR), wheels (WHEEL),
+and hull (HULL); in the footer, the discovered terrain and the number of hazards. \emph{Bottom left}:
+the collapsed panel of hazards and conditioned fear. The tooltip describes the terrain class under the cursor.}
+\label{fig:program}
+\end{figure*}
+
+\section{Architecture and algorithm}\label{sec:arch}
+
+The hybrid rover has three layers. The \textbf{rule layer} (conscious level)
+assigns a cost to every known cell with fuzzy rules and plans the route.
+The \textbf{fear module} (biological and emotional levels) comprises the homeostat,
+the memory of conditioned signals, and the escape reflex, which is triggered by conditioned fear. The \textbf{arbiter} gives
+the reaction to a sudden hazard priority over charging, retreat,
+and the mission. The fear-based rover (the comparison variant) has the same fear module but
+assigns costs to the terrain with learned fear instead of rules. One step of the hybrid rover is given in
+Alg.~\ref{alg:krok}.
+
+\begin{algorithm}[!htb]
+\caption{One step of the hybrid rover.}
+\label{alg:krok}
+\small
+\begin{algorithmic}[1]
+\State read the sky $q_t$; $z_t \gets [\lVert q_t-\bar q\rVert > m]$; if $\neg z_t$, add $q_t$ to the mean $\bar q$
+\State read the ground signals; check whether danger is in range
+\If{the rover is falling with the edge, lying on its side, or bogged down}
+  \State emergency step; \Return
+\EndIf
+\State $c(x)\gets 30\,\kappa(x)$ for known cells $x$ (Table~\ref{tab:fuzzy})
+\If{$V_{\text{ground}}\ge0.5$} \Comment{fear lasts until the hazard ends}
+  \State drive away from walls via cells with $c<15$ \Comment{Sec.~\ref{sec:nawigacja}}
+\ElsIf{$V_{\text{sky}}\ge0.5$}
+  \State drive to shelter ($\le6$ moves, $c<15$); if there is none, continue the mission
+\ElsIf{the sign is visible and $V_{\text{sky}}\ge0.25$}
+  \State wait every other step; do not enter unknown cells
+\ElsIf{$B<40\%$}
+  \State drive onto regolith and charge
+\ElsIf{$\rho(\text{cell}) \ge 0.5$}
+  \State retreat to a visited cell with a lower $c$
+\Else
+  \State mission step: LSS-LRTA* or nearest undiscovered cell
+\EndIf
+\State make the move; apply the effects of terrain and hazards
+\State homeostat: $S^{\mathrm{inst}}_t$, $S_t$, alarm (Eq.~\ref{eq:homeostat})
+\If{the alarm was caused by a hazard hit and a signal is in short-term memory}
+  \State $V\gets\min(1,V+I)$ \Comment{one-shot recording}
+\EndIf
+\State close trials: paired $V\gets V+\eta(1-V)$, unpaired $V\gets(1-\beta)V$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Homeostat and alarms}
+After every step, the homeostat computes the instantaneous stress from the internal detectors:
+\begin{equation}\label{eq:homeostat}
+\begin{split}
+S^{\mathrm{inst}}_t ={}& 5\,\Delta B_t + 15\,s_t + 4\,\Delta C^{h}_t + 4\,\Delta C^{k}_t\\
+&+ 3\max(0,\alpha_t-20^\circ) + 40\,V_t ,
+\end{split}
+\end{equation}
+where $\Delta B_t$, $\Delta C^h_t$, $\Delta C^k_t$ are the battery drop [\%]
+and the damage to the hull and wheels in this step, $s_t = 1-v_t/v^{*}_t$ is the slip,
+$\alpha_t$ is the slope of the cell ($20^\circ$ is the traction limit of the P3-AT),
+and $V_t$ is the currently evoked conditioned fear, i.e., the associative strength of the signal
+that the rover is sensing or after which the hazard is still in progress (Sec.~\ref{sec:warunkowanie}).
+The smoothed stress $S_t = 0.7\,S_{t-1} + 0.3\,S^{\mathrm{inst}}_t$ is used by
+the fuzzy rules. An alarm is raised by one of three events: (a) \emph{acute}:
+$S^{\mathrm{inst}}_t - 40V_t \ge S_{\mathrm{crit}} = 55$; (b) slip
+$s\ge0.8$ for 3 consecutive steps; (c) \emph{chronic}: every step without
+an alarm adds $\max(0, S^{\mathrm{loss}}_t-15)$ to the sum for the current terrain,
+where $S^{\mathrm{loss}}$ is $S^{\mathrm{inst}}$ without the slope
+and signal terms, and the alarm occurs when the sum reaches 60. The term $40V_t$
+lets the rover ``feel'' a learned signal but never raises an alarm
+by itself. The recording intensity is $I=\min(1,\max(0.5,\,S^{\mathrm{inst}}/110))$
+after an acute or slip alarm and $I=0.35$ after a chronic one.
+
+\textbf{Belongingness principle.} An alarm caused by a hit from a sudden hazard
+(a meteorite, lightning, rocks, a fall with the edge) says nothing about the ground under
+the rover~- usually it is safe regolith~- so it is recorded not against the
+terrain but against the signal of that hazard. A terrain accident that happened
+under a sign in the sky is recorded against the terrain, not against the sign.
+
+\subsection{Conditioned fear of signals}\label{sec:warunkowanie}
+\textbf{Signal detection.} The sky background $\bar q$ is the mean of the readings that
+do not deviate from it by more than $m=24+3\sigma\sqrt{3}\approx50$ (the recognition
+tolerance plus three noise deviations in RGB space); at the start
+it is calibrated from several readings. A reading farther than $m$ from the background is
+a \emph{sky change} and enters short-term memory (the last 5 steps).
+Ground signals (tremor, tilt) are binary: they are either felt or not.
+
+\textbf{Signal memory.} Each signal has a record with an RGB key (for the sky),
+an associative strength $V\in[0,\,1]$, and the time of the last recording. A reading is matched
+to the nearest key within a Euclidean distance of $\le m$; the key shifts
+to the mean of successive readings, so noise does not split one sign into
+many records, while the signs of the shower and of the storm are separate signals. The association
+weakens with time: $V(a)=V_0\,e^{-0.001a}$ ($a$~- steps since the recording,
+half-life about 690 steps).
+
+\textbf{Trials.} The first reading of a changed sky opens a \emph{trial}
+(one per event). A trial is \emph{paired} if, before it closes,
+the danger of that event reaches the rover (meteorites in the zone
+enlarged by the range of the fragments, lightning in the zone enlarged by the range
+of the ground current); it closes when the danger is no longer within range.
+A trial is \emph{unpaired} when the sign has disappeared, at least $w+1$ steps have passed
+since it appeared ($w$~- warning time), and the event
+(if there was one) has been over for a step and did not reach the rover. The update
+follows the Rescorla-Wagner rule:
+\begin{equation}\label{eq:rw}
+V \leftarrow
+\begin{cases}
+V + \eta\,(1 - V), & \text{paired trial},\ \eta = 0.75,\\
+(1-\beta)\,V, & \text{unpaired trial},\ \beta = 0.2 .
+\end{cases}
+\end{equation}
+One pairing thus gives $V=0.75$, which is above the reaction threshold (one-trial
+learning), two give 0.94, and two false alarms lower 0.75 to 0.48.
+If a hit raises an alarm during a trial, the signal is recorded in a single
+act: $V\leftarrow\min(1, V+I)$ (when $V<0.8$), and the trial counts as
+paired and cannot be extinguished. Ground signals are learned in the same way;
+tremor is linked to the avalanche, tilt to the edge collapse.
+
+\textbf{Reaction.} A learned signal evokes fear of strength $V$, which raises stress
+by $40V$. Fear $V\ge\theta_r=0.5$ triggers the preprogrammed escape: to
+shelter (sky) or away from the walls (ground); $0.25\le V<0.5$ makes the rover wait
+every other step and not enter unknown terrain (``unease''). The sign in the sky
+fades when the meteorites start to fall, but the evoked fear~- and with it the escape~-
+lasts until the hazard ends, so the rover does not leave the shelter during
+the shower. A hazard within range does not by itself trigger an escape: it causes damage
+and stress. If, however, a hit raises an alarm that records the signal
+with $V\ge0.5$, the rover escapes while the same event is still in progress. Without
+conditioning, there is never an escape.
+
+\subsection{Fuzzy rules}
+The caution $\kappa(x)\in[0,\,1]$ toward a cell $x$ is determined by a zero-order Sugeno
+system~\cite{sugeno} with nine rules (Table~\ref{tab:fuzzy}):
+$\kappa=\sum_i \mu_i z_i/\sum_i \mu_i$, where $\mu_i$ is the degree of fulfillment of
+a rule (conjunction = minimum) and $z_i$ is its output. The inputs are the features
+of the cell (class risk $r$, slope $\alpha$, energy cost $e=\mu$
+from Table~\ref{tab:teren}) and the state of the rover (condition $k=\min(C^h,C^k)$, battery $B$,
+battery drop in the last step $\delta$, stress $S_t$). The additional cost
+of the cell is $c(x)=30\,\kappa(x)$. The degree of retreat from the current cell is
+\begin{equation}\label{eq:retreat}
+\rho = \max\!\big(\nearrow_{0.4}^{0.7}(\kappa),\,
+\min(\nearrow_{0.1}^{0.3}(\kappa),\, \nearrow_{25}^{50}(S_t))\big)
+\end{equation}
+(notation as in Table~\ref{tab:fuzzy}); at $\rho\ge0.5$ the rover retreats
+to a visited cell with a lower cost.
+The rules say nothing about sudden hazards or their signals: the fuzzy rover
+sees only their effects on the state of the hull, the battery, and stress.
+
+\begin{table}[!htb]
+\centering\scriptsize
+\caption{Fuzzy rules (zero-order Sugeno) and membership functions;
+$\searrow_a^b$~- decreases from 1 at $a$ to 0 at $b$, $\nearrow_a^b$~- increases from 0 at $a$
+to 1 at $b$, $\Lambda_{a;b;c}$~- triangle with its peak at $b$.}
+\label{tab:fuzzy}
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{@{}l>{\raggedright\arraybackslash}Xr@{}}
+\toprule
+& Premise & $z_i$ \\
+\midrule
+R1 & $r$ low $\wedge$ $\alpha$ gentle & 0 \\
+R2 & $r$ medium & 0.35 \\
+R3 & $r$ high & 1 \\
+R4 & $\alpha$ steep & 1 \\
+R5 & $r$ medium $\wedge$ condition $k$ poor & 1 \\
+R6 & $r$ low $\wedge$ condition $k$ poor & 0.15 \\
+R7 & $r$ medium $\wedge$ stress $S$ alarming & 0.8 \\
+R8 & energy $e$ costly $\wedge$ battery $B$ low & 0.8 \\
+R9 & energy $e$ costly $\wedge$ drop $\delta$ large & 1 \\
+\midrule
+\multicolumn{3}{@{}l@{}}{risk $r$: low $\searrow_{0.05}^{0.20}$, medium $\Lambda_{0.10;\,0.25;\,0.40}$, high $\nearrow_{0.30}^{0.50}$} \\
+\multicolumn{3}{@{}l@{}}{slope $\alpha$: gentle $\searrow_{15^\circ}^{25^\circ}$, steep $\nearrow_{24^\circ}^{32^\circ}$;\quad energy $e$: costly $\nearrow_{1.2}^{2.0}$} \\
+\multicolumn{3}{@{}l@{}}{condition $k$: poor $\searrow_{30}^{60}$;\quad battery $B$: low $\searrow_{30}^{55}$;\quad drop $\delta$: large $\nearrow_{3}^{7}$ [\%]} \\
+\multicolumn{3}{@{}l@{}}{stress $S$: alarming $\nearrow_{25}^{50}$} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Route cost, navigation, and shelter}\label{sec:nawigacja}
+The cost of entering a known cell $x$ of a class with mean cost $\mu$
+and deviation $\sigma$ is
+\begin{equation}\label{eq:cost}
+k(x) = \frac{\mu + \lambda\,\sigma}{1+\lambda\,\sigma_{\mathrm{reg}}} + c(x),
+\qquad \lambda = 0.5 ,
+\end{equation}
+where $\sigma_{\mathrm{reg}}=0.70$ normalizes the cost of regolith to 1. An unknown
+cell costs 1 (free-space assumption), and boulders and obstacles detected by
+the LIDAR must not be entered. \textbf{Goal-directed driving} (3 waypoints) uses
+LSS-LRTA*~\cite{lrta,korf}: in every step, A* expands up to 100 cells around
+the rover with $f=g+h$ ($h$~- initially the hexagonal distance to the goal), Dijkstra's
+algorithm run from the boundary of the expanded area raises the $h$ of the expanded cells
+to the cheapest cost of leaving through the boundary, and the rover makes the first move toward
+the boundary cell with the smallest $f$. \textbf{Exploration} selects the nearest
+reachable undiscovered cell (Dijkstra over known cells with cost $k$),
+with a penalty of $1\cdot\max(0, d_{\mathrm{home}}-d_{\min}-4)$ for targets that lie farther from
+the start than the nearest undiscovered edge plus 4 cells. The sum of the additional costs
+along a route may not exceed 30, i.e., the route can pass through at
+most one fully ``forbidden'' cell; when there is no such route,
+exploration ends. An exploration mission also ends once 80\%
+of the map has been discovered. \textbf{Shelter} is selected by a breadth-first search over known cells
+for the nearest known shelter within 6 moves, skipping
+cells from which the rover would retreat ($c\ge15$); when there is no shelter
+within range, the rover continues the mission, because standing in the open gives no
+protection against meteorites, while driving on reveals new terrain in which
+a shelter may appear. \textbf{Driving away from the walls} searches in the same way for the nearest
+known cell with no known steep wall within a radius of 2 cells (rocks,
+tremor) or 1 cell (edge collapse, tilt).
+
+\subsection{Variants}
+\textbf{Plain}: LRTA*/exploration with the terrain cost alone.
+\textbf{Fear-based}: plain with a terrain-fear memory and conditioned fear
+of signals. \textbf{Swarm}: three fear-based rovers sharing the map, fears,
+and associations by radio (range 20 cells, weight of received fear 0.8).
+\textbf{Fuzzy}: plain with fuzzy rules, without the fear module~- it does
+not react to sudden hazards. \textbf{Hybrid}: fuzzy with conditioned fear
+of signals; the difference between it and the fuzzy variant therefore
+measures the effect of conditioned fear. Without sudden hazards, the hybrid
+rover drives exactly like the fuzzy one, step for step. All parameters are collected
+in Table~\ref{tab:parametry}.
+
+\begin{table}[!htb]
+\centering\scriptsize
+\caption{Module parameters~- default values, used in all experiments.}
+\label{tab:parametry}
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{@{}l>{\raggedright\arraybackslash}X@{}}
+\toprule
+Element & Values \\
+\midrule
+Homeostat & weights 5 / 15 / 4 / 4 / 3 (battery, slip, hull, wheels, slope); $\alpha_0=20^\circ$; smoothing 0.7; $S_{\mathrm{crit}}=55$ \\
+Alarms & acute $S^{\mathrm{inst}}\ge55$; slip $\ge0.8$ for 3 steps; chronic: excess over 15, sum 60 \\
+Recording & $I=\min(1,\max(0.5,S^{\mathrm{inst}}/110))$, chronic 0.35; re-recording when $I<0.8$; short-term memory 5 steps \\
+Signals & margin $m\approx50$; $\eta=0.75$, asymptote 1; $\beta=0.2$; decay 0.001 per step; pairing window $w+1$; thresholds 0.5 (reaction) and 0.25 (unease); stress $40V$ \\
+Terrain fear & RGB tolerance 24; decay 0.005; $p=0.8$; weight 30; retreat starting at 0.5; context $0.5\,I\,e^{-n/3}$, ignored below 0.15 \\
+Fuzzy rules & weight 30; retreat at $\rho\ge0.5$ \\
+Navigation & $\lambda=0.5$ (fear-based: $+1.5\min(1,S/55)$); LSS-LRTA* 100 cells; 3 waypoints; route aversion limit 30; distance penalty 1 (slack 4); coverage target 80\% \\
+Shelter & up to 6 moves over cells with $c<15$; 80\% protection \\
+Swarm & 3 rovers; radio 20 cells; weight of received fear 0.8 \\
+Rover & charging below 40\% up to 90\%, 5\% per step; camera $120^\circ$, 3 cells, $\sigma=5$; LIDAR 2 cells \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Methodology}\label{sec:metodyka}
+
+Four experiments were carried out. \textbf{E1}: no sudden hazards,
+500 windows per map (seeds 0-499), five variants, exploration (up to 500 steps)
+and goal-directed driving (3 waypoints, up to 500 steps). \textbf{E2}: 100 windows not used
+in tuning (seeds 1000-1099), ablations and robustness. \textbf{E3}
+(conditioning): 200 windows per map, exploration; showers (2 meteorites per step,
+3-step warning, zone around the rover) at steps 30, 80, 130, and 180, the sign
+alone at steps 230-430 every 50 steps, and a final shower at step 480.
+\textbf{E4} (test of the thesis): all four hazards
+triggered at random with default frequencies and centered on the rover (the shower
+and the storm around it, the avalanche at the foot of the nearest walls, the edge collapse under it), so
+every event is a trial from which the rover can learn; 5-step warning
+from the sky; 5 variants $\times$ 3 terrains $\times$ 2 missions $\times$
+200 windows (seeds 1000-1199) = 6000 simulations. E4 was repeated with a limit of
+1000 steps.
+
+Measures: \emph{survival} (the rover is operational at the end of the mission; for the swarm, the percentage of
+rovers), \emph{discovered terrain} (\% of map cells seen by the camera),
+\emph{completed route} (all 3 waypoints), steps exposed to a shower in the open,
+and steps in shelter per false alarm. The variants start in the
+same windows and with the same seeds (separate ones for
+the terrain, the camera, and each hazard), so the comparisons are paired: the
+McNemar test for binary outcomes and the Wilcoxon test for continuous ones,
+with the Holm correction~\cite{holm} within a family of comparisons ($\pholm$; in E4
+a family of 20 pooled tests and, separately, 60 tests on individual
+terrains); 95\% confidence intervals for proportions were computed by the Wilson method.
+There were more than 50,000 simulations.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{conditioning_mars.png}
+\caption{Acquisition and extinction of conditioned fear of a meteorite shower (E3, Mars,
+200 windows per variant). \emph{Left}: mean associative strength $V$ between the sign
+in the sky and the shower in operational rovers; gray bands~- showers, dotted lines~-
+false alarms (the sign alone). \emph{Right}: mean number of steps in the
+open within range of the shower, per shower after the sign has been learned (showers 2-4).
+Bands and whiskers~- 95\% confidence interval. Variants: Fuzzy rules~- fuzzy,
+Anxiety~- fear-based; Plain, Swarm, and Hybrid~- as in the text; (no)
+conditioning~- with (without) conditioning; $\times1$, $\times3$~-
+number of rovers.}
+\label{fig:warunkowanie}
+\end{figure*}
+
+\section{Results}\label{sec:wyniki}
+
+\subsection{Without sudden hazards (E1, E2)}\label{sec:e1}
+Without sudden hazards, the hybrid rover is by construction identical to the fuzzy one:
+its fear module has nothing to react to, and it assigns costs to the terrain with the same rules.
+The results of the two variants are identical simulation by simulation (Table~\ref{tab:e1}), so
+no difference between them can appear in this experiment.
+
+\begin{table}[!htb]
+\centering\scriptsize
+\caption{E1 (no sudden hazards, 500 windows per map): S~- survival
+in exploration, D~- discovered terrain, R~- completed route to the goal [\%].
+The swarm discovers terrain with three rovers.}
+\label{tab:e1}
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{@{}lrrrrrrrrr@{}}
+\toprule
+& \multicolumn{3}{c}{Mars} & \multicolumn{3}{c}{Atacama} & \multicolumn{3}{c}{Gorges} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(l){8-10}
+Variant & S & D & R & S & D & R & S & D & R \\
+\midrule
+Plain & 3.6 & 24.4 & 52.4 & 2.4 & 26.1 & 57.6 & 0.0 & 12.4 & 13.0 \\
+Fear-based & 47.4 & 40.2 & 70.4 & 52.4 & 36.3 & 52.8 & 62.8 & 15.6 & 11.0 \\
+Swarm & 68.5 & \textbf{63.3} & 77.9 & 75.1 & \textbf{54.5} & 62.8 & 74.7 & 30.5 & 8.7 \\
+Fuzzy = hybrid & \textbf{94.0} & 53.3 & \textbf{82.0} & \textbf{94.4} & 50.3 & \textbf{76.6} & \textbf{95.2} & \textbf{37.8} & \textbf{36.8} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The experiment shows why the terrain should be entrusted to rules.
+The fuzzy rover survives exploration in 94-95\% of windows, the fear-based rover
+in 47-63\%, and the plain one in 0-4\%. Learned fear of terrain has two drawbacks.
+First, the rover learns from its own damage: to fear a slope, it must
+tip over on one, and 30\% of tip-overs end the mission. Second, fear generalizes by
+color: on the generated map, where safe regolith is sometimes steep, 337
+of 500 fear-based rovers and 1074 of 1500 swarm rovers learned to fear
+safe ground~- a state similar to the panic attack described in~\cite{b25};
+on the real maps this affects at most 3\% of rovers. The swarm discovers the most
+terrain on the real maps, because three rovers share the map, but a single
+fuzzy rover discovers more than a single fear-based rover (53 vs.\ 40\% on
+Mars). E2 confirmed these results (survival in exploration: fuzzy 94-97\%,
+fear-based 41-59\%, plain 0-4\%), and the ablations identified two elements essential
+for fear: a homeostat computed from current damage (the version
+from the specification, based on wear and a threshold of 75 on smoothed stress, lowers
+survival by 35-53\pp) and triggering the alarm by instantaneous stress (by smoothed stress:
+$-33$ to $-52$\pp).
+
+\subsection{Acquisition and extinction of conditioned fear (E3)}
+Figure~\ref{fig:warunkowanie} (left) shows the associative strength of the sky sign on Mars.
+The first shower (step 30) raises the mean $V$ of the hybrid rover from 0 to 0.76~-
+above the reaction threshold~- so already at the second one the rover heads for shelter on
+the sign alone; subsequent showers strengthen the association to 0.91-0.94. Five signs without
+a shower extinguish it (0.75, 0.61, 0.51, 0.44, 0.39): after the third false
+alarm the mean $V$ falls to the threshold of 0.5 and then below it, and the sign now only
+slows the average rover down. The shower at step 480 restores the association in a single
+trial (0.65). A false alarm costs the hybrid rover on average 1.6 / 1.2 /
+1.5 steps in shelter (Mars / Atacama / gorges).
+\begin{table}[!htb]
+\centering\scriptsize
+\caption{E3 (conditioning, 200 windows per map): S~- survival [\%],
+E~- exposure, i.e., steps in the open within range of the shower, mean over showers
+2-4 (after the sign has been learned).}
+\label{tab:e3}
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+& \multicolumn{3}{c}{S [\%]} & \multicolumn{3}{c}{E [steps]} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-7}
+Variant & Mars & Atac. & Gorg. & Mars & Atac. & Gorg. \\
+\midrule
+Plain & 0.0 & 0.5 & 0.0 & 6.94 & 7.41 & 6.63 \\
+Fuzzy & 49.5 & 40.0 & 61.5 & 6.70 & 7.14 & 6.59 \\
+Fear-based, no conditioning & 7.5 & 9.0 & 34.5 & 6.59 & 7.21 & 6.86 \\
+Fear-based + conditioning & 17.0 & 15.5 & 41.5 & 1.63 & 3.36 & 2.99 \\
+Swarm + conditioning & 45.8 & 38.8 & 67.0 & 1.72 & \textbf{2.72} & \textbf{2.03} \\
+Hybrid & \textbf{70.5} & \textbf{54.5} & \textbf{77.0} & \textbf{1.42} & 2.80 & 2.47 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Under this protocol, the hybrid rover survives most often (Table~\ref{tab:e3}):
+its survival rate is 21, 14.5, and 15.5\pp{} higher than that of the fuzzy rover ($\pholm\le0.0022$). After
+learning the sign, it spends 1.4-2.8 steps per shower exposed in the open,
+and the fuzzy rover 6.6-7.1 ($\pholm<10^{-18}$). The same is seen in the
+fear-based rover: without conditioning it does not escape and is exposed for as long as the
+plain rover, while with conditioning the exposure falls from 6.59 to 1.63 steps on Mars,
+from 7.21 to 3.36 in the Atacama, and from 6.86 to 2.99 in the gorges (Wilcoxon test on paired
+windows, $\pholm\le3\cdot10^{-9}$). The mean damage per shower decreases at the same time
+from 28-30 to 20-26 hull points ($\pholm\le3\cdot10^{-5}$); the gain is
+smaller than in exposure, because the rover takes the first shower without any defense.
+The fear-based rover, even with conditioned fear, nevertheless rarely survives (16-42\%), because
+it is lost on terrain that it is only just learning: the rules and the fear module complement
+each other rather than replace each other.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{hazard_survival_500.png}\\[3pt]
+\includegraphics[width=\textwidth,trim=0 0 0 27bp,clip]{hazard_coverage_1000.png}
+\caption{Survival and discovered terrain under all four sudden hazards at once
+(E4, 200 windows per terrain, variant, and mission). \emph{Top}: survival in missions of up to
+500 steps, in exploration (first row) and in goal-directed driving (second row);
+bars~- percentage of rovers operational at the end of the mission with the 95\% Wilson interval,
+lines~- percentage of rovers operational at successive steps. \emph{Bottom}: terrain
+discovered in exploration of up to 1000 steps [\% of the map]; boxes~- median (given
+as a number) and quartiles at the end of the mission, whiskers~- 1.5 times the interquartile range,
+dots~- individual simulations, lines~- mean at successive steps. A lost
+rover keeps what it has discovered, and the terrain of the swarm is the union of the views of its three rovers.
+Bands around the lines~- 95\% confidence interval. Colors in both parts: Standard~-
+plain, Emotional~- fear-based; Swarm, Fuzzy, and Hybrid~- as in the text.
+Terrains: Mars (Jezero crater), Atacama Desert,
+Procedural gorge~- the gorge map.}
+\label{fig:przezycie}
+\end{figure*}
+
+\subsection{Four hazards on three terrains (E4)}
+Here all four hazards operate simultaneously, with default
+frequencies; an event affects the rover on average about every 70 steps. The pooled
+results (600 pairs per mission) are given in Tables~\ref{tab:e5} and~\ref{tab:testy},
+and the time course on each terrain in Fig.~\ref{fig:przezycie}.
+
+\begin{table}[!htb]
+\centering\scriptsize
+\caption{E4, pooled results from the three terrains [\%]: S~- survival,
+D~- discovered terrain, R~- completed route; 500 and 1000~- step limit.}
+\label{tab:e5}
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+& \multicolumn{4}{c}{Exploration} & \multicolumn{3}{c}{Goal-directed} \\
+\cmidrule(lr){2-5}\cmidrule(l){6-8}
+Variant & S\textsubscript{500} & D\textsubscript{500} & S\textsubscript{1000} & D\textsubscript{1000} & S\textsubscript{500} & R\textsubscript{500} & R\textsubscript{1000} \\
+\midrule
+Plain & 0.8 & 18.3 & 0.2 & 18.3 & 27.5 & 27.5 & 27.5 \\
+Fear-based & 29.2 & 22.7 & 20.7 & 23.6 & 32.7 & 31.3 & 31.7 \\
+Swarm (3 rovers) & 54.1 & \textbf{44.6} & 45.0 & \textbf{46.6} & 39.4 & 37.4 & 38.2 \\
+Fuzzy & 61.7 & 35.0 & 57.5 & 36.2 & 47.7 & 44.0 & 45.2 \\
+Hybrid & \textbf{72.0} & 36.6 & \textbf{66.8} & 39.8 & \textbf{53.0} & \textbf{45.2} & \textbf{47.5} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[!htb]
+\centering\scriptsize
+\caption{E4, paired tests (600 pairs): difference $\Delta$ [pp] and $\pholm$;
+H~- hybrid, Fz~- fuzzy, Fe~- fear-based;
+S\textsubscript{g}~- survival in goal-directed driving.}
+\label{tab:testy}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llrlrl@{}}
+\toprule
+& & \multicolumn{2}{c}{500 steps} & \multicolumn{2}{c}{1000 steps} \\
+\cmidrule(lr){3-4}\cmidrule(l){5-6}
+Pair & Measure & $\Delta$ & $\pholm$ & $\Delta$ & $\pholm$ \\
+\midrule
+H - Fz & S & $+10.3$ & $9.9\cdot10^{-6}$ & $+9.3$ & $4.1\cdot10^{-4}$ \\
+H - Fz & D & $+1.7$ & 0.15 & $+3.6$ & $2.8\cdot10^{-7}$ \\
+H - Fz & S\textsubscript{g} & $+5.3$ & 0.0078 & $+2.3$ & 0.41 \\
+H - Fz & R & $+1.2$ & 0.69 & $+2.3$ & 0.41 \\
+H - Fe & S & $+42.8$ & $<10^{-40}$ & $+46.2$ & $<10^{-40}$ \\
+H - Fe & D & $+13.9$ & $<10^{-40}$ & $+16.2$ & $<10^{-40}$ \\
+H - Fe & S\textsubscript{g} & $+20.3$ & $7.3\cdot10^{-18}$ & $+15.8$ & $7.7\cdot10^{-13}$ \\
+H - Fe & R & $+13.8$ & $2.7\cdot10^{-10}$ & $+15.8$ & $7.7\cdot10^{-13}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Exploration.} The hybrid rover survives most often: 72.0\% versus
+61.7\% for the fuzzy rover (+10.3\pp, $\pholm=9.9\cdot10^{-6}$), 54.1\% for the swarm, and 29.2\%
+for the fear-based rover. The advantage grows with time, because the first event only teaches
+the signal: it is 0.7\pp{} at step 100, 4.2\pp{} at step 200, and
+10.5\pp{} at step 350 (mean over the three terrains; Fig.~\ref{fig:przezycie}, top).
+After 500 steps the discovered terrain is slightly larger (36.6 vs.\ 35.0\%), but
+the difference is not significant ($\pholm=0.15$): at the beginning of the mission the fuzzy rover
+discovers marginally more (at step 200: 23.7 vs.\ 23.3\%), because it never stands
+in shelter, and the hybrid takes the lead only around step 350, when
+more of its rovers are still driving (Fig.~\ref{fig:przezycie}, bottom). On each
+terrain separately, the hybrid survives more often (Table~\ref{tab:tereny}): by 12\pp{}
+on Mars, 8\pp{} in the Atacama, and 11\pp{} in the gorges ($p=0.004$, 0.036, and 0.001
+uncorrected); after the Holm correction in the family of 60 terrain tests, only
+the difference in the gorges remains significant ($\pholm=0.033$). In~112 pairs only
+the hybrid rover survived, in~50 only the fuzzy one.
+
+\begin{table}[!htb]
+\centering\scriptsize
+\caption{E4 (500 steps) on individual terrains [\%]: S~- survival
+in exploration, D~- discovered terrain, S\textsubscript{g}~- survival in goal-directed
+driving, R~- completed route; Fz~- fuzzy, H~- hybrid; 200 windows per
+table cell.}
+\label{tab:tereny}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{S} & \multicolumn{2}{c}{D} & \multicolumn{2}{c}{S\textsubscript{g}} & \multicolumn{2}{c}{R} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(l){8-9}
+Terrain & Fz & H & Fz & H & Fz & H & Fz & H \\
+\midrule
+Mars & 61.0 & \textbf{73.0} & 41.4 & \textbf{43.9} & 65.5 & \textbf{67.5} & 63.0 & \textbf{65.5} \\
+Atacama & 55.5 & \textbf{63.5} & 37.5 & \textbf{38.6} & 52.5 & \textbf{56.0} & \textbf{47.5} & 47.0 \\
+Gorges & 68.5 & \textbf{79.5} & 26.0 & \textbf{27.5} & 25.0 & \textbf{35.5} & 21.5 & \textbf{23.0} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Where the gain comes from.} Both rovers have the same terrain rules, so the entire difference
+comes from conditioned fear. Table~\ref{tab:straty} breaks the losses down by cause.
+In exploration, the hybrid loses 14.7\% of its rovers to meteorites (the fuzzy variant 22.5\%) and 3.8\% (5.7\%)
+to lightning, while losses to the terrain are the same for both (4.7 and 4.8\%); in the open
+it spends 7.8 steps per mission under showers versus 12.9, and 5.5 versus
+6.7 steps under storms, even though, living longer (on average 316 vs.\ 277 steps), it goes through more
+events (2.29 vs.\ 2.03 showers per mission). After the first event of a given type,
+its signal has on average $V\approx0.71$-$0.82$, after the second 0.87-0.93. The price
+is 20 steps in shelter per mission (about 6\% of the mission time).
+
+Table~\ref{tab:zdarzenia} shows the losses per event. The hybrid escapes on the
+signal alone, before the danger arrives, in 42.6\% of showers and 26.7\% of storms;
+in the remaining ones it does not yet know the signal, has no shelter within range, or is
+already in shelter. The mean loss per shower falls by a quarter (24.8 $\to$ 18.6). In
+an edge collapse the edge breaks off in a single step, so only a reaction to
+the learned tilt can help: the percentage of falls decreases from 25.2 to 21.4\%. Avalanches are too
+rare (0.2 per mission) for the effect of fear itself to be assessed on them.
+
+\begin{table}[!htb]
+\centering\scriptsize
+\caption{E4 (500 steps, both missions): mean loss of the rover per event
+[condition points] and the percentage of events in which the hybrid rover reacted already to
+the signal alone; $n$~- number of events for the hybrid rover; Fz~- fuzzy,
+H~- hybrid.}
+\label{tab:zdarzenia}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+& & \multicolumn{2}{c}{Loss per event} & Reaction to \\
+\cmidrule(lr){3-4}
+Event & $n$ & Fz & H & signal [\%] \\
+\midrule
+Meteorite shower & 2469 & 24.8 & \textbf{18.6} & 42.6 \\
+Storm & 1355 & 13.8 & \textbf{10.6} & 26.7 \\
+Rock avalanche & 268 & 9.3 & \textbf{8.0} & 20.9 \\
+Edge collapse & 654 & 12.2 & \textbf{10.6} & 19.4 \\
+\quad of which falls [\%] & & 25.2 & \textbf{21.4} & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[!htb]
+\centering\scriptsize
+\caption{E4 (500 steps): rover losses by cause [\%] and
+mean steps per mission; Fz~- fuzzy, H~- hybrid. Total $=100\%-$
+survival; the components are rounded, so their sum may differ by 0.1.}
+\label{tab:straty}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{Exploration} & \multicolumn{2}{c}{Goal-directed} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+& Fz & H & Fz & H \\
+\midrule
+Meteorites & 22.5 & \textbf{14.7} & 19.3 & \textbf{15.7} \\
+Lightning & 5.7 & \textbf{3.8} & 4.2 & \textbf{3.8} \\
+Avalanche & 0.7 & \textbf{0.3} & \textbf{0.8} & 1.7 \\
+Edge collapse & 4.7 & \textbf{4.5} & 4.5 & \textbf{3.2} \\
+Terrain and wear & 4.8 & \textbf{4.7} & 23.5 & \textbf{22.7} \\
+\midrule
+Total & 38.3 & \textbf{28.0} & 52.3 & \textbf{47.0} \\
+\midrule
+Steps under showers & 12.9 & 7.8 & 10.5 & 7.3 \\
+Steps in shelter & 0 & 20.2 & 0 & 11.6 \\
+Mission steps & 277 & 316 & 228 & 248 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Goal-directed driving.} At step 500, 53.0\% of the hybrid rovers
+and 47.7\% of the fuzzy ones are operational ($+5.3$\pp, $\pholm=0.0078$), with the largest gain
+in the gorges ($+10.5$\pp, $\pholm=0.020$). This does not translate into completed
+routes: 45.2 and 44.0\% ($\pholm=0.69$). Stops in shelter (11.6 steps per
+mission) delay the hybrid, and 47 of its rovers, although operational,
+did not manage to reach the goal within 500 steps (fuzzy: 22).
+
+\subsection{Longer missions}
+To separate safety from time, E4 was repeated with a limit of 1000
+steps. By step 700, more than 90\% of missions have ended (the rover is lost, reaches the goal,
+or has no reachable undiscovered cells left), so the curves
+flatten out (Fig.~\ref{fig:przezycie}, bottom). In exploration, the hybrid
+keeps its survival advantage (66.8 vs.\ 57.5\%, $+9.3$\pp,
+$\pholm=4.1\cdot10^{-4}$), and its advantage in discovered terrain grows to
+$+3.6$\pp{} (39.8 vs.\ 36.2\%) and becomes significant
+($\pholm=2.8\cdot10^{-7}$). After the Holm correction, it is also significant separately on
+Mars ($+4.7$\pp, $\pholm=0.025$) and in the Atacama ($+3.9$\pp,
+$\pholm=0.011$), but not in the gorges ($+2.1$\pp, $\pholm=0.16$).
+In goal-directed driving, all surviving fuzzy and hybrid rovers reach
+the goal, and the difference shrinks to 47.5 versus 45.2\% and is not significant
+($\pholm=0.41$). Part of the gain at step 500 consists of rovers that were still driving
+and were lost later: in the gorges, in 21 pairs the fuzzy rover was lost to meteorites
+and the hybrid one to the terrain. The route there kills about three quarters of the rovers of both
+variants; conditioned fear changes the cause of the loss more often than the outcome.
+\section{Discussion}\label{sec:dyskusja}
+
+\textbf{What the results demonstrate.} (1) Under sudden hazards, the hybrid
+explores more safely than the fuzzy rover alone: its survival rate is 9-10\pp{} higher,
+significantly so after the Holm correction, in the same direction on every terrain, and also in
+missions twice as long, in which it also discovers significantly more terrain
+($+3.6$\pp). The mechanism is unambiguous: in exploration, the difference comes
+almost exclusively from losses to meteorites and lightning, i.e., hazards about which
+the rules know nothing (Table~\ref{tab:straty}). (2) This gain is due to conditioned
+fear alone. Without a learned signal the hybrid rover behaves like the fuzzy one,
+and after a single event it escapes on the signal: fear significantly shortens exposure to
+the shower and significantly raises survival also under showers alone (E3: by 14.5-21\pp). (3) The hybrid is much
+better than the rover with fear alone ($+42.8$\pp{} in survival, $+13.9$\pp{}
+in terrain, $+13.8$\pp{} in completed routes): expert knowledge of known terrain is
+indispensable, while learning the terrain from one's own accidents is costly
+and risks generalizing fear to safe ground (E1). The order of the layers
+of the model~\cite{b14}~- emotional reaction before rule~- thus finds
+quantitative justification.
+
+\textbf{What the results do not demonstrate.} (1) An advantage in completed routes: 45.2
+vs.\ 44.0\% (500 steps) and 47.5 vs.\ 45.2\% (1000); the higher survival after 500
+steps is largely due to the fact that the hybrid is still on its way at that point.
+(2) An advantage in discovered terrain in 500-step missions ($+1.7$\pp,
+$\pholm=0.15$). (3) Differences on most individual terrains after correction for
+multiple comparisons~- this would require more windows.
+(4) That escaping only once fear has been evoked is better than also escaping from
+the danger itself while it is still unknown: this is an assumption of the model, not
+a tested hypothesis. Its price is the first event, which the rover takes
+without defense.
+(5) Transferability to real missions: the frequencies of the sudden hazards and the damage they cause
+are parameters of the scenario, not measurements; events are centered on
+the rover (each one is a learning trial, and there are no showers seen from afar);
+the recognition of RGB signatures is simplified; the real maps have no elevation
+model.
+
+\textbf{What the effect depends on.} Conditioned fear works only when
+the signal and the danger actually reach the rover together: a sign seen
+from afar while the shower falls out of range is an unpaired trial and extinguishes
+the association. The rover must also survive the first event, which is why the gain
+appears only later in the mission, after further events.
+Finally, the signal must precede the danger by a time longer than the drive to
+shelter, and a shelter must be within range: in the Atacama, where shelters
+are fewest (117 per window versus 193 on Mars), the exposure after the sign has been learned
+is twice as large as on Mars (2.80 vs.\ 1.42 steps per shower),
+and the survival gain in E3 and E4 is the smallest.
+\textbf{Relation to the source papers.} In~\cite{b25}, a robot with fear
+completed 77\% of missions and one without fear 33\%; in our study, the fear-based rover survives
+exploration in 47-63\% of windows versus 0-4\% for the plain rover (E1), so the direction
+of the effect is confirmed. What is new is that learned fear of terrain loses
+to expert knowledge, and that the proper place of fear in the architecture is sudden
+hazards, which expert knowledge does not cover. The escape itself is
+preprogrammed, and learning decides only when to trigger it, so a single event is enough
+for learning.
+
+\textbf{Cost.} A false alarm costs 1.2-1.6 steps in shelter,
+and the protection as a whole about 6\% of exploration time and 5\% of goal-directed driving time.
+In exploration this is cheap insurance; in goal-directed driving, where time matters,
+the delay reduces the gain.
+
+\section{Conclusions}
+
+A hybrid rover control module was built and evaluated in which fuzzy
+rules handle known hazards, and conditioned fear, which triggers
+a preprogrammed escape, handles sudden ones. The thesis was confirmed for
+exploration: under four sudden hazards, the survival rate of the hybrid is 9-10\pp{}
+higher than that of the fuzzy rover and 43-46\pp{} higher than that of the rover with fear alone,
+and in long missions the hybrid also discovers significantly more terrain than either of them. It was not
+confirmed for goal-directed driving: the hybrid does not complete the route significantly more often
+than the fuzzy rover, because shelter costs time and some of the rescued rovers are
+later lost to the terrain.
+
+{\footnotesize
+\begin{thebibliography}{99}\setlength{\itemsep}{0pt}
+\bibitem{b14} A.~Bielecki, \emph{A model of human activity automatization
+as a basis of artificial intelligence systems}, IEEE Trans. Autonomous Mental
+Development 6 (2014) 169-182.
+\bibitem{b17} A.~Bielecki, M.~Bielecka, P.~Bielecki, \emph{Conditioned
+Anxiety Mechanism as a Basis for a Procedure of Control Module of an
+Autonomous Robot}, ICAISC 2017, LNAI 10246, pp.~390-398.
+\bibitem{b25} A.~Bielecki, R.~Bielecki, \emph{Functional properties of the
+autonomous robot equipped with the model of conditioned anxiety}, manuscript,
+2025.
+\bibitem{wang} T.~Wang, Y.~Wu, J.~Liang et al., \emph{Analysis and
+Experimental Kinematics of a Skid-Steering Wheeled Robot Based on a Laser
+Scanner Sensor}, Sensors 15 (2015) 9681-9702.
+\bibitem{lrta} S.~Koenig, X.~Sun, \emph{Comparing real-time and incremental
+heuristic search for real-time situated agents}, Autonomous Agents and
+Multi-Agent Systems 18(3) (2009) 313-341.
+\bibitem{korf} R.~E.~Korf, \emph{Real-time heuristic search}, Artificial
+Intelligence 42(2-3) (1990) 189-211.
+\bibitem{sugeno} T.~Takagi, M.~Sugeno, \emph{Fuzzy identification of systems
+and its applications to modeling and control}, IEEE Trans. Systems, Man, and
+Cybernetics 15(1) (1985) 116-132.
+\bibitem{pavlov} I.~P.~Pavlov, \emph{Conditioned Reflexes}, Oxford
+University Press, 1927.
+\bibitem{bolles} R.~C.~Bolles, \emph{Species-specific defense reactions and
+avoidance learning}, Psychological Review 77(1) (1970) 32-48.
+\bibitem{fl88} M.~S.~Fanselow, L.~S.~Lester, \emph{A functional
+behavioristic approach to aversively motivated behavior: predatory imminence
+as a determinant of the topography of defensive behavior}, in: Evolution and
+Learning, Erlbaum, 1988, pp.~185-212.
+\bibitem{f90} M.~S.~Fanselow, \emph{Factors governing one-trial contextual
+conditioning}, Animal Learning \& Behavior 18 (1990) 264-270.
+\bibitem{rw72} R.~A.~Rescorla, A.~R.~Wagner, \emph{A theory of Pavlovian
+conditioning: variations in the effectiveness of reinforcement and
+nonreinforcement}, in: Classical Conditioning II, 1972, pp.~64-99.
+\bibitem{ledoux} J.~E.~LeDoux, \emph{The Emotional Brain}, Simon \&
+Schuster, 1996.
+\bibitem{mazur} M.~Mazur, \emph{Cybernetyczna teoria układów samodzielnych}
+[A Cybernetic Theory of Autonomous Systems], PWN, Warsaw 1966 (in Polish).
+\bibitem{kepinski} A.~Kępiński, \emph{Rytm życia} [The Rhythm of Life],
+Wydawnictwo Literackie, Kraków 1972 (in Polish).
+\bibitem{holm} S.~Holm, \emph{A simple sequentially rejective multiple test
+procedure}, Scandinavian Journal of Statistics 6(2) (1979) 65-70.
+\end{thebibliography}}
+
+\end{document}
